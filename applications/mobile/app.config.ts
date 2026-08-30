@@ -14,6 +14,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     version: packageInfo.version,
     icon: "./assets/Storyteller_Logo.png",
     userInterfaceStyle: "automatic",
+    // Storyteller is a reading app; landscape brings nothing but reflow churn.
+    orientation: "portrait",
     scheme: "storyteller",
     experiments: {
       reactCompiler: true,
@@ -166,6 +168,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
       icon: "./assets/storyteller-ios.icon",
       infoPlist: {
+        // expo only writes the phone key from `orientation`; lock iPad too.
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+        ],
+        UIRequiresFullScreen: true,
         UISupportsDocumentBrowser: true,
         UIFileSharingEnabled: true,
         LSSupportsOpeningDocumentsInPlace: true,

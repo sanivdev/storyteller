@@ -54,6 +54,8 @@ export interface Book {
   uuid: UUID
 }
 
+// The bookmark feature was removed; this table is kept only so the historical
+// `readium_v3` migration still compiles and runs on existing installs.
 export interface Bookmark {
   uuid: UUID
   bookUuid: UUID

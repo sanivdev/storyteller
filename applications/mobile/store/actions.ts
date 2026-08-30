@@ -75,16 +75,6 @@ export const navItemPressed = createAction(
   }) => ({ payload }),
 )
 
-export const bookmarkPressed = createAction(
-  "bookmarkPressed",
-  (payload: {
-    bookUuid: UUID
-    locator: ReadiumLocator
-    timestamp: number
-    currentLocator?: ReadiumLocator | undefined
-  }) => ({ payload }),
-)
-
 export const clearReturnPosition = createAction(
   "clearReturnPosition",
   (payload: { bookUuid: UUID }) => ({ payload }),

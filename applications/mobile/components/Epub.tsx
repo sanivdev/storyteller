@@ -3,18 +3,10 @@ import Constants from "expo-constants"
 import { useKeepAwake } from "expo-keep-awake"
 import { Tabs, useRouter } from "expo-router"
 import { useEffect, useMemo, useRef, useState } from "react"
-import {
-  DeviceEventEmitter,
-  StatusBar,
-  TouchableOpacity,
-  View,
-} from "react-native"
+import { DeviceEventEmitter, TouchableOpacity, View } from "react-native"
 
-import { type Bookmark } from "@/database/bookmarks"
 import { type BookWithRelations } from "@/database/books"
-import { deepEquals } from "@/deepEquals"
 import { useColorTheme } from "@/hooks/useColorTheme"
-import { cn } from "@/lib/utils"
 import { EPUBView } from "@/modules/readium"
 import {
   type EPUBViewRef,
@@ -23,11 +15,9 @@ import {
 import { bookDoubleTapped, bookLocatorChanged } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
-  useGetBookBookmarksQuery,
   useGetBookHighlightsQuery,
   useGetBookPreferencesQuery,
   useGetGlobalPreferencesQuery,
-  useUpdateGlobalPreferenceMutation,
 } from "@/store/localApi"
 import { getCustomFontUrl } from "@/store/persistence/fonts"
 import { getIsPlaying } from "@/store/selectors/bookshelfSelectors"
@@ -41,7 +31,6 @@ import { MiniPlayer } from "./MiniPlayer"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { Group } from "./ui/Group"
-import { HideableView } from "./ui/HideableView"
 
 type Props = {
   book: BookWithRelations
@@ -61,7 +50,6 @@ export function Epub({ book, format, locator }: Props) {
   const shouldKeepAwake = useAppSelector(getShouldKeepReaderAwake)
 
   const { foreground, background } = useColorTheme()
-  const [activeBookmarks, setActiveBookmarks] = useState<Bookmark[]>([])
   const [activeHighlight, setActiveHighlight] = useState<UUID | null>(null)
 
   const {
@@ -76,8 +64,6 @@ export function Epub({ book, format, locator }: Props) {
     isUninitialized: isGlobalPreferencesUninitialized,
   } = useGetGlobalPreferencesQuery()
 
-  const [updateGlobalPreference] = useUpdateGlobalPreferenceMutation()
-
   const isLoadingPreferences =
     isLoadingBookPreferences || isLoadingGlobalPreferences
   const isPreferencesUninitialized =
@@ -90,13 +76,7 @@ export function Epub({ book, format, locator }: Props) {
         : globalPreferences,
     [globalPreferences, bookPreferences],
   )
-  const hideStatusbar = preferences?.hideStatusbar
-
   const { data: highlights } = useGetBookHighlightsQuery({
-    bookUuid: book.uuid,
-  })
-
-  const { data: bookmarks } = useGetBookBookmarksQuery({
     bookUuid: book.uuid,
   })
 
@@ -108,24 +88,19 @@ export function Epub({ book, format, locator }: Props) {
     locator: ReadiumLocator
   } | null>(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
+  // The mini player gets out of the way as soon as the reader scrolls down, and
+  // only a tap brings it back.
+  const [miniPlayerHidden, setMiniPlayerHidden] = useState(false)
 
   const dispatch = useAppDispatch()
-
-  useEffect(() => {
-    if (!hideStatusbar?.enabled) return
-
-    StatusBar.setHidden(!preferences?.showReaderUi)
-
-    return () => {
-      StatusBar.setHidden(false)
-    }
-  }, [hideStatusbar?.enabled, preferences?.showReaderUi])
 
   const epubViewRef = useRef<EPUBViewRef | null>(null)
 
   const isPlaying = useAppSelector(getIsPlaying)
 
-  const floatingToolbar = preferences?.floatingToolbar
+  useEffect(() => {
+    void epubViewRef.current?.setNavigationTapsSuppressed(miniPlayerHidden)
+  }, [miniPlayerHidden])
 
   const showingFootnote = useAppSelector(
     (state) => state.bookshelf.footnoteContent !== null,
@@ -170,31 +145,23 @@ export function Epub({ book, format, locator }: Props) {
         />
       )}
       <Tabs.Screen options={{ tabBarStyle: { display: "none" } }} />
-      <HideableView hidden={!preferences?.showReaderUi} className="relative">
-        <Group
-          className={cn("px-sticky z-3 flex-row items-center justify-between", {
-            "bg-background border-b-foreground absolute right-0 left-0 border-b":
-              floatingToolbar,
-          })}
-          style={{
-            paddingTop: Constants.statusBarHeight,
-          }}
-          onLayout={(event) => {
-            setToolbarHeight(event.nativeEvent.layout.height)
-          }}
-        >
-          <BackButton />
-          <Toolbar mode="text" activeBookmarks={activeBookmarks} />
-        </Group>
-      </HideableView>
+      <Group
+        className="px-sticky bg-background border-b-foreground absolute right-0 left-0 z-3 flex-row items-center justify-between border-b"
+        style={{
+          paddingTop: Constants.statusBarHeight,
+        }}
+        onLayout={(event) => {
+          setToolbarHeight(event.nativeEvent.layout.height)
+        }}
+      >
+        <BackButton />
+        <Toolbar mode="text" />
+      </Group>
       {selection && (
         <SelectionMenu
           bookUuid={book.uuid}
           x={selection.x}
-          y={
-            selection.y +
-            (floatingToolbar ? Constants.statusBarHeight : toolbarHeight)
-          }
+          y={selection.y}
           locator={selection.locator}
           existingHighlight={activeHighlight}
           onClose={() => {
@@ -203,32 +170,23 @@ export function Epub({ book, format, locator }: Props) {
           }}
         />
       )}
-      <View
-        className={cn("z-1 flex-1", {
-          "pb-safe-or-2": floatingToolbar,
-        })}
-        style={
-          floatingToolbar && {
-            paddingTop: Constants.statusBarHeight,
-          }
-        }
-      >
+      <View className="z-1 flex-1">
         <EPUBView
           ref={epubViewRef}
           style={{ flex: 1 }}
           bookUuid={book.uuid}
           locator={locator}
           highlights={highlights ?? []}
-          bookmarks={bookmarks?.map((bookmark) => bookmark.locator) ?? []}
           fontScale={preferences?.typography?.scale}
           lineHeight={preferences?.typography?.lineHeight}
           textAlign={preferences?.typography?.alignment}
           fontFamily={preferences?.typography?.fontFamily}
           marginLeft={preferences?.layout.marginLeft}
           marginRight={preferences?.layout.marginRight}
+          marginTop={Math.round(toolbarHeight)}
           readaloudColor={preferences?.readaloudColor}
           readaloudDecoratorStyle={preferences?.readaloudDecoratorStyle}
-          scrollMode={preferences?.layout.scroll ?? false}
+          scrollMode
           colorTheme={{ foreground, background }}
           customFonts={customFonts?.map((font) => ({
             ...font,
@@ -241,17 +199,6 @@ export function Epub({ book, format, locator }: Props) {
               locator: locator,
             })
             setActiveHighlight(event.nativeEvent.decoration)
-          }}
-          onBookmarksActivate={(event) => {
-            const activeLocators = event.nativeEvent.activeBookmarks
-            setActiveBookmarks(
-              bookmarks?.filter((bookmark) =>
-                activeLocators.some((locator) => {
-                  const { target: _, ...bookmarkLocator } = bookmark.locator
-                  return deepEquals(bookmarkLocator, locator)
-                }),
-              ) ?? [],
-            )
           }}
           onLocatorChange={(event) => {
             if (isPlaying) {
@@ -267,10 +214,16 @@ export function Epub({ book, format, locator }: Props) {
             )
           }}
           onMiddleTouch={() => {
-            updateGlobalPreference({
-              name: "showReaderUi",
-              value: !preferences?.showReaderUi,
-            })
+            // A tap only ever brings the player back; with it on screen there's
+            // nothing to toggle.
+            setMiniPlayerHidden(false)
+          }}
+          onScroll={(event) => {
+            // Auto scrolling follows the narration; it shouldn't hide the player.
+            if (isPlaying) return
+            if (event.nativeEvent.direction !== "down") return
+
+            setMiniPlayerHidden(true)
           }}
           onDoubleTouch={(event) => {
             dispatch(
@@ -298,12 +251,14 @@ export function Epub({ book, format, locator }: Props) {
           isPlaying={isPlaying}
         />
       </View>
-      <MiniPlayer
-        floatingToolbar={floatingToolbar ?? false}
-        hidden={!preferences?.showReaderUi}
-        book={book}
-        format={format}
-      />
+      <View
+        // box-none so taps in the player's band reach the text underneath once
+        // the player is hidden; the player itself stops accepting them then.
+        pointerEvents="box-none"
+        className="ios:bottom-0 android:bottom-safe absolute right-0 left-0 z-3"
+      >
+        <MiniPlayer hidden={miniPlayerHidden} book={book} format={format} />
+      </View>
     </View>
   )
 }

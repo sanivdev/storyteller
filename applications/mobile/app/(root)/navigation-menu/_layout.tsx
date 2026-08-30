@@ -1,5 +1,5 @@
 import { Tabs, router, useGlobalSearchParams, usePathname } from "expo-router"
-import { Bookmark, Highlighter, ListTree } from "lucide-react-native"
+import { Highlighter, ListTree } from "lucide-react-native"
 import { useEffect } from "react"
 import { View } from "react-native"
 import { useCSSVariable } from "uniwind"
@@ -101,21 +101,6 @@ export default function NavigationMenuLayout() {
               tabBarIcon: ({ color, focused }) => (
                 <Icon
                   as={ListTree}
-                  color={color}
-                  size={focused ? 20 : 19}
-                  strokeWidth={focused ? 2.5 : 2}
-                />
-              ),
-            }}
-          />
-          <Tabs.Screen
-            name="bookmarks"
-            initialParams={params}
-            options={{
-              title: "Bookmarks",
-              tabBarIcon: ({ color, focused }) => (
-                <Icon
-                  as={Bookmark}
                   color={color}
                   size={focused ? 20 : 19}
                   strokeWidth={focused ? 2.5 : 2}

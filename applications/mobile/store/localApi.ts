@@ -9,12 +9,6 @@ import {
   updateBookPreference,
 } from "@/database/bookPreferences"
 import {
-  type Bookmark,
-  createBookmark,
-  deleteBookmarks,
-  getBookBookmarks,
-} from "@/database/bookmarks"
-import {
   type BookWithRelations,
   addBookToDownloadQueue,
   bookQuery,
@@ -80,7 +74,6 @@ export const localApi = createApi({
   tagTypes: [
     "Books",
     "Highlights",
-    "Bookmarks",
     "BookPreferences",
     "Preferences",
     "Servers",
@@ -385,39 +378,6 @@ export const localApi = createApi({
       },
       providesTags: () => ["Highlights"],
     }),
-    getBookBookmarks: build.query<Bookmark[], { bookUuid: UUID }>({
-      async queryFn({ bookUuid }) {
-        const bookmarks = await getBookBookmarks(bookUuid)
-        return {
-          data: bookmarks.sort((a, b) => compareLocators(a.locator, b.locator)),
-        }
-      },
-      providesTags: () => ["Bookmarks"],
-    }),
-    createBookmark: build.mutation<
-      null,
-      { uuid: UUID; bookUuid: UUID; locator: ReadiumLocator }
-    >({
-      async queryFn({ uuid, bookUuid, locator }) {
-        await createBookmark({
-          uuid,
-          bookUuid,
-          locator: JSON.stringify(locator),
-        })
-        return { data: null }
-      },
-      invalidatesTags: ["Bookmarks"],
-    }),
-    deleteBookmarks: build.mutation<
-      null,
-      { bookUuid: UUID; bookmarkUuids: UUID[] }
-    >({
-      async queryFn({ bookUuid, bookmarkUuids }) {
-        await deleteBookmarks(bookUuid, bookmarkUuids)
-        return { data: null }
-      },
-      invalidatesTags: ["Bookmarks"],
-    }),
     listStatuses: build.query<Status[], void>({
       async queryFn() {
         return { data: await getStatuses() }
@@ -569,15 +529,12 @@ export const localApi = createApi({
 
 export const {
   useCancelDownloadMutation,
-  useCreateBookmarkMutation,
   useCreateHighlightMutation,
   useCreateServerMutation,
   useDeleteBookMutation,
-  useDeleteBookmarksMutation,
   useDeleteHighlightMutation,
   useDeleteServerMutation,
   useDownloadBookMutation,
-  useGetBookBookmarksQuery,
   useGetBookHighlightsQuery,
   useGetBookPositionsQuery,
   useGetBookQuery,

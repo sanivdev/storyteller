@@ -5,7 +5,6 @@ import { Link } from "expo-router"
 import { useMemo } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 
-import { Switch } from "@/components/ui/switch"
 import {
   type ReadaloudDecoratorStyle,
   defaultPreferences,
@@ -230,18 +229,6 @@ export function ReadingSettings({ bookUuid }: Props) {
           </View>
         )}
       </View>
-      <View className="my-3 w-full flex-row items-center gap-10">
-        <Text className="text-lg">Floating toolbars</Text>
-        <Switch
-          checked={preferences.floatingToolbar}
-          onCheckedChange={(value) =>
-            updateGlobalPreference({
-              name: "floatingToolbar",
-              value,
-            })
-          }
-        />
-      </View>
       <Text variant="h2" className="mt-4">
         Margins
       </Text>
@@ -312,45 +299,6 @@ export function ReadingSettings({ bookUuid }: Props) {
         />
       </View>
 
-      <View>
-        <Text variant="h2">Layout</Text>
-        <View style={styles.field}>
-          <Text maxFontSizeMultiplier={1} className="text-lg">
-            Reader layout
-          </Text>
-          <ButtonGroup
-            value={preferences.layout.scroll ? "scroll" : "page"}
-            onChange={(layout: "page" | "scroll") => {
-              const update = {
-                ...preferences.layout,
-                scroll: layout === "scroll",
-              }
-              if (bookUuid) {
-                updateBookPreference({
-                  bookUuid,
-                  name: "layout",
-                  value: update,
-                })
-              } else {
-                updateGlobalPreference({ name: "layout", value: update })
-              }
-            }}
-          >
-            <ButtonGroupButton
-              accessibilityLabel="Use page layout"
-              value="page"
-            >
-              <Text maxFontSizeMultiplier={1}>Page</Text>
-            </ButtonGroupButton>
-            <ButtonGroupButton
-              accessibilityLabel="Use scroll layout"
-              value="scroll"
-            >
-              <Text maxFontSizeMultiplier={1}>Scroll</Text>
-            </ButtonGroupButton>
-          </ButtonGroup>
-        </View>
-      </View>
       <View>
         <Text variant="h2">Typography{!bookUuid && " defaults"}</Text>
         {bookUuid ? (

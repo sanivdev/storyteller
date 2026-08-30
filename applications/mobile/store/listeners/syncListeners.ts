@@ -13,7 +13,6 @@ import {
 import {
   bookDoubleTapped,
   bookLocatorChanged,
-  bookmarkPressed,
   miniPlayerSliderChapterPositionChanged,
   navItemPressed,
   nextTrackPressed,
@@ -43,7 +42,6 @@ const matchReaderLocatorUpdate = isAnyOf(
   bookLocatorChanged,
   serverPositionUpdated,
   navItemPressed,
-  bookmarkPressed,
   returnToPreviousPosition,
 )
 

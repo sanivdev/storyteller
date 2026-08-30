@@ -38,13 +38,6 @@ export const navItemPressed = createAction(
   }),
 )
 
-export const bookmarkPressed = createAction(
-  "bookmarkPressed",
-  (payload: { locator: Locator }) => ({
-    payload,
-  }),
-)
-
 export const playerPositionUpdated = createAction("playerPositionUpdated")
 
 export const playerPositionSeeked = createAction(

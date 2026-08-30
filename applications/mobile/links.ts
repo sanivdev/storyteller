@@ -34,3 +34,4 @@ export const PAPERBACK_PAGE_SCALE = 3
 export function positionToPageCount(position: number) {
   return Math.ceil(position / PAPERBACK_PAGE_SCALE)
 }
+

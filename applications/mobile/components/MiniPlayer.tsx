@@ -42,10 +42,9 @@ type Props = {
   book: BookWithRelations
   format: "ebook" | "readaloud"
   hidden: boolean
-  floatingToolbar: boolean
 }
 
-export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
+export function MiniPlayer({ book, format, hidden }: Props) {
   const locator = book.position?.locator
   const { data: bookPrefs } = useGetBookPreferencesQuery({ uuid: book.uuid })
   const position = useAppSelector(getPosition)
@@ -190,132 +189,118 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
 
   return (
     bookPrefs && (
-      <View>
-        <HideableView
-          hidden={hidden}
-          className={cn(
-            "ios:pb-[max(calc(env(safe-area-inset-bottom)_-_--spacing(4)),--spacing(2))] android:pb-2 z-3 px-3",
-            {
-              "bg-background border-t-foreground ios:bottom-0 android:bottom-safe absolute right-0 left-0 border-t":
-                floatingToolbar,
-              "android:mb-safe-or-2": !floatingToolbar,
-            },
-          )}
-        >
-          <View className="-mr-3 flex-row items-center gap-0">
-            <ProgressBar
-              accessibilityLabel="Mini player progress"
-              className="grow"
-              start={progressStart}
-              stop={progressEnd ?? 0}
-              progress={progress}
-              onProgressChange={
-                bookPrefs?.detailView?.scope === "book"
-                  ? undefined
-                  : (value) => {
-                      if (bookPrefs?.detailView?.mode === "audio") {
-                        if (bookPrefs?.detailView?.scope === "book") {
-                          dispatch(
-                            playerTotalPositionSeeked({ progress: value }),
-                          )
-                        } else {
-                          dispatch(playerPositionSeeked({ progress: value }))
-                        }
+      <HideableView
+        hidden={hidden}
+        className="ios:pb-[max(calc(env(safe-area-inset-bottom)_-_--spacing(4)),--spacing(2))] android:pb-2 bg-background border-t-foreground border-t px-3"
+      >
+        <View className="-mr-3 flex-row items-center gap-0">
+          <ProgressBar
+            accessibilityLabel="Mini player progress"
+            className="grow"
+            start={progressStart}
+            stop={progressEnd ?? 0}
+            progress={progress}
+            onProgressChange={
+              bookPrefs?.detailView?.scope === "book"
+                ? undefined
+                : (value) => {
+                    if (bookPrefs?.detailView?.mode === "audio") {
+                      if (bookPrefs?.detailView?.scope === "book") {
+                        dispatch(playerTotalPositionSeeked({ progress: value }))
                       } else {
-                        const nextLocator = chapterPositions[value - 1]
-                        if (nextLocator === undefined) return
-                        dispatch(
-                          miniPlayerSliderChapterPositionChanged({
-                            bookUuid: book.uuid,
-                            locator: nextLocator,
-                            timestamp: Date.now(),
-                          }),
-                        )
+                        dispatch(playerPositionSeeked({ progress: value }))
                       }
+                    } else {
+                      const nextLocator = chapterPositions[value - 1]
+                      if (nextLocator === undefined) return
+                      dispatch(
+                        miniPlayerSliderChapterPositionChanged({
+                          bookUuid: book.uuid,
+                          locator: nextLocator,
+                          timestamp: Date.now(),
+                        }),
+                      )
                     }
-              }
-            />
-            {format !== "ebook" && (
-              <>
-                <Button
-                  accessibilityLabel="Previous section"
-                  variant="ghost"
-                  onPress={() => {
-                    dispatch(previousFragmentPressed())
-                  }}
-                >
-                  <Icon as={Rewind} size={20} />
-                </Button>
-                <PlayPause automaticRewind={false} buttonSize="default" />
-                <Button
-                  accessibilityLabel="Next section"
-                  variant="ghost"
-                  onPress={() => {
-                    dispatch(nextFragmentPressed())
-                  }}
-                >
-                  <Icon as={FastForward} size={20} />
-                </Button>
-              </>
-            )}
-          </View>
-
-          <View className="flex-row items-center justify-between gap-3 pr-6 pl-3">
-            <TouchableOpacity
-              accessibilityLabel={`Open details for ${title}`}
-              accessibilityRole="button"
-              className="w-10 p-0"
-              onPress={() => {
-                dispatch(bookDetailPressed({ bookUuid: book.uuid, format }))
-              }}
-            >
-              <View
-                className={cn(
-                  "m-auto h-10 overflow-hidden rounded-sm",
-                  bookPrefs.detailView?.mode === "audio" ? "w-10" : "w-[26px]",
-                )}
+                  }
+            }
+          />
+          {format !== "ebook" && (
+            <>
+              <Button
+                accessibilityLabel="Previous section"
+                variant="ghost"
+                onPress={() => {
+                  dispatch(previousFragmentPressed())
+                }}
               >
-                {bookPrefs.detailView?.mode === "audio" ? (
-                  <AudiobookCover book={book} />
-                ) : (
-                  <EbookCover book={book} />
-                )}
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityLabel={`Open details for ${title}`}
-              accessibilityRole="button"
-              className="flex-1 flex-col items-stretch"
-              onPress={() => {
-                dispatch(bookDetailPressed({ bookUuid: book.uuid, format }))
-              }}
+                <Icon as={Rewind} size={20} />
+              </Button>
+              <PlayPause automaticRewind={false} buttonSize="default" />
+              <Button
+                accessibilityLabel="Next section"
+                variant="ghost"
+                onPress={() => {
+                  dispatch(nextFragmentPressed())
+                }}
+              >
+                <Icon as={FastForward} size={20} />
+              </Button>
+            </>
+          )}
+        </View>
+
+        <View className="flex-row items-center justify-between gap-3 pr-6 pl-3">
+          <TouchableOpacity
+            accessibilityLabel={`Open details for ${title}`}
+            accessibilityRole="button"
+            className="w-10 p-0"
+            onPress={() => {
+              dispatch(bookDetailPressed({ bookUuid: book.uuid, format }))
+            }}
+          >
+            <View
+              className={cn(
+                "m-auto h-10 overflow-hidden rounded-sm",
+                bookPrefs.detailView?.mode === "audio" ? "w-10" : "w-[26px]",
+              )}
             >
+              {bookPrefs.detailView?.mode === "audio" ? (
+                <AudiobookCover book={book} />
+              ) : (
+                <EbookCover book={book} />
+              )}
+            </View>
+          </TouchableOpacity>
+          <TouchableOpacity
+            accessibilityLabel={`Open details for ${title}`}
+            accessibilityRole="button"
+            className="flex-1 flex-col items-stretch"
+            onPress={() => {
+              dispatch(bookDetailPressed({ bookUuid: book.uuid, format }))
+            }}
+          >
+            <Text
+              maxFontSizeMultiplier={1.25}
+              numberOfLines={1}
+              className="text-sm"
+            >
+              {title}
+            </Text>
+            <View className="grow flex-row justify-between">
               <Text
                 maxFontSizeMultiplier={1.25}
                 numberOfLines={1}
                 className="text-sm"
               >
-                {title}
+                {formattedProgress}
               </Text>
-              <View className="grow flex-row justify-between">
-                <Text
-                  maxFontSizeMultiplier={1.25}
-                  numberOfLines={1}
-                  className="text-sm"
-                >
-                  {formattedProgress}
-                </Text>
-                <Text maxFontSizeMultiplier={1.25} className="text-sm">
-                  {Math.round(
-                    (locator?.locations?.totalProgression ?? 0) * 100,
-                  )}
-                  %
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-        </HideableView>
-      </View>
+              <Text maxFontSizeMultiplier={1.25} className="text-sm">
+                {Math.round((locator?.locations?.totalProgression ?? 0) * 100)}%
+              </Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      </HideableView>
     )
   )
 }

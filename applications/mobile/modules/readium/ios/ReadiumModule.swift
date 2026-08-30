@@ -195,7 +195,11 @@ public class ReadiumModule: Module {
         }
 
         View(EPUBView.self) {
-            Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onError", "onHighlightTap", "onBookmarksActivate", "onShowFootnote")
+            Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onError", "onHighlightTap", "onShowFootnote", "onScroll")
+
+            AsyncFunction("setNavigationTapsSuppressed") { (view: EPUBView, suppressed: Bool) in
+                view.navigationTapsSuppressed = suppressed
+            }
 
             AsyncFunction("goForward") { (view: EPUBView) in
                 await view.navigator?.goForward(options: .animated)
@@ -252,14 +256,6 @@ public class ReadiumModule: Module {
                 }
 
                 view.pendingProps.highlights = highlights
-            }
-
-            Prop("bookmarks") { (view: EPUBView, prop: [[String: Any]]) in
-                let bookmarks = prop.compactMap { (locatorJson: [String : Any]) -> Locator? in
-                    return try? Locator(json: locatorJson)
-                }
-
-                view.pendingProps.bookmarks = bookmarks
             }
 
             Prop("colorTheme") { (view: EPUBView, prop: [String: String]) in
@@ -325,6 +321,14 @@ public class ReadiumModule: Module {
 
             Prop("marginRight") { (view: EPUBView, prop: Int?) in
                 view.pendingProps.marginRight = prop
+            }
+
+            Prop("marginTop") { (view: EPUBView, prop: Int?) in
+                view.pendingProps.marginTop = prop
+            }
+
+            Prop("marginBottom") { (view: EPUBView, prop: Int?) in
+                view.pendingProps.marginBottom = prop
             }
 
             OnViewDidUpdateProps {(view: EPUBView) in

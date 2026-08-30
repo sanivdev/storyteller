@@ -1,10 +1,10 @@
-export type NavigationMenuTab = "toc" | "bookmarks" | "highlights"
+export type NavigationMenuTab = "toc" | "highlights"
 
 const fallbackTab: NavigationMenuTab = "toc"
 let lastNavigationMenuTab: NavigationMenuTab = fallbackTab
 
 function isNavigationMenuTab(value: string): value is NavigationMenuTab {
-  return value === "toc" || value === "bookmarks" || value === "highlights"
+  return value === "toc" || value === "highlights"
 }
 
 export function getLastNavigationMenuTab() {

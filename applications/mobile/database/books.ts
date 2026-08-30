@@ -390,12 +390,6 @@ export async function getBooksWithAnnotations() {
     .select((eb) => [
       jsonArrayFrom(
         eb
-          .selectFrom("bookmark")
-          .select(["bookmark.uuid", "bookmark.locator"])
-          .whereRef("bookmark.bookUuid", "=", "book.uuid"),
-      ).as("bookmarks"),
-      jsonArrayFrom(
-        eb
           .selectFrom("highlight")
           .select(["highlight.uuid", "highlight.locator", "highlight.color"])
           .whereRef("highlight.bookUuid", "=", "book.uuid"),

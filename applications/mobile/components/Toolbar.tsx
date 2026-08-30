@@ -3,7 +3,6 @@ import { Link } from "expo-router"
 import { BookOpen, Headphones } from "lucide-react-native"
 import { View } from "react-native"
 
-import { type Bookmark } from "@/database/bookmarks"
 import { useAppSelector } from "@/store/appState"
 import { useGetBookQuery } from "@/store/localApi"
 import {
@@ -11,8 +10,6 @@ import {
   getCurrentlyPlayingFormat,
 } from "@/store/selectors/bookshelfSelectors"
 
-import { BookmarkItem } from "./toolbarItems/BookmarkItem"
-import { LayoutItem } from "./toolbarItems/LayoutItem"
 import { NavigationItem } from "./toolbarItems/NavigationItem"
 import { SettingsItem } from "./toolbarItems/SettingsItem"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
@@ -22,10 +19,9 @@ import { Icon } from "./ui/icon"
 
 type Props = {
   mode: "audio" | "text"
-  activeBookmarks: Bookmark[]
 }
 
-export function Toolbar({ mode, activeBookmarks }: Props) {
+export function Toolbar({ mode }: Props) {
   const bookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
   const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
   const format = selectedFormat ?? "readaloud"
@@ -38,7 +34,6 @@ export function Toolbar({ mode, activeBookmarks }: Props) {
   return (
     <>
       <View className="flex-row items-center gap-1">
-        {mode === "text" && <LayoutItem />}
         {mode === "text" && <SettingsItem />}
         {mode === "audio" && <SleepTimerItem />}
         {mode === "text" && (
@@ -48,7 +43,6 @@ export function Toolbar({ mode, activeBookmarks }: Props) {
         )}
         <SpeedItem />
         <NavigationItem mode={mode} />
-        <BookmarkItem activeBookmarks={activeBookmarks} />
         {format === "readaloud" &&
           (mode === "audio" ? (
             <Link

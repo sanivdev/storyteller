@@ -25,7 +25,6 @@ struct Props {
     var locator: Locator?
     var isPlaying: Bool?
     var highlights: [Highlight]?
-    var bookmarks: [Locator]?
     var readaloudColor: Color?
     var readaloudDecoratorStyle: String?
     var customFonts: [CustomFont]?
@@ -38,6 +37,8 @@ struct Props {
     var textAlign: TextAlignment?
     var marginLeft: Int?
     var marginRight: Int?
+    var marginTop: Int?
+    var marginBottom: Int?
     var scrollMode: Bool?
 }
 
@@ -46,7 +47,6 @@ struct FinalizedProps {
     var locator: Locator?
     var isPlaying: Bool
     var highlights: [Highlight]
-    var bookmarks: [Locator]
     var readaloudColor: Color
     var readaloudDecoratorStyle: String
     var customFonts: [CustomFont]
@@ -59,6 +59,8 @@ struct FinalizedProps {
     var textAlign: TextAlignment
     var marginLeft: Int
     var marginRight: Int
+    var marginTop: Int
+    var marginBottom: Int
     var scrollMode: Bool
 }
 
@@ -99,7 +101,6 @@ private protocol EPUBLayoutBehavior {
         currentLocator: Locator,
         progression: Double
     ) async -> Bool?
-    func findOnPage(on view: EPUBView, locator: Locator)
     func goBackwardFromScript(on view: EPUBView) async
     func goForwardFromScript(on view: EPUBView) async
 }
@@ -166,10 +167,6 @@ private struct PagedEPUBLayoutBehavior: EPUBLayoutBehavior {
         await view.isPagedProgressionVisible(currentLocator: currentLocator, progression: progression)
     }
 
-    func findOnPage(on view: EPUBView, locator: Locator) {
-        view.findOnPageInPagedLayout(locator: locator)
-    }
-
     func goBackwardFromScript(on view: EPUBView) async {
         await view.navigator?.goBackward(options: .animated)
     }
@@ -217,7 +214,18 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
             return
         }
 
-        // In active playback, same-resource updates are centered below; go() top-aligns first.
+        // Within the current resource, go() would top-align the fragment before we
+        // scroll it back to its anchor, which reads as a jerky round trip. Scrolling
+        // straight to the anchor keeps the movement in one direction.
+        if let currentHref = view.navigator?.currentLocation?.href,
+           locator.href == currentHref,
+           locator.locations.fragments.first != nil {
+            Task {
+                await view.scrollFragmentIntoView(locator: locator)
+            }
+            return
+        }
+
         view.go(locator: locator, scrollAfterNavigation: true)
     }
 
@@ -254,10 +262,6 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
         await view.isScrollProgressionVisible(progression: progression)
     }
 
-    func findOnPage(on view: EPUBView, locator: Locator) {
-        view.findOnPageInScrollLayout(locator: locator)
-    }
-
     func goBackwardFromScript(on view: EPUBView) async {
         if await view.isAtScrollBoundary(end: false) {
             await view.navigator?.goBackward(options: .animated)
@@ -285,8 +289,13 @@ class EPUBView: ExpoView {
     let onSelection = EventDispatcher()
     let onError = EventDispatcher()
     let onHighlightTap = EventDispatcher()
-    let onBookmarksActivate = EventDispatcher()
     let onShowFootnote = EventDispatcher()
+    let onScroll = EventDispatcher()
+
+    /// When true, taps in the horizontal navigation zones stop turning pages and
+    /// are reported as middle touches instead, so the first tap after the reader
+    /// UI auto-hides only brings it back.
+    var navigationTapsSuppressed = false
 
     public var navigator: EPUBNavigatorViewController?
 
@@ -410,7 +419,6 @@ class EPUBView: ExpoView {
             locator: pendingProps.locator,
             isPlaying: pendingProps.isPlaying ?? oldProps?.isPlaying ?? false,
             highlights: pendingProps.highlights ?? oldProps?.highlights ?? [],
-            bookmarks: pendingProps.bookmarks ?? oldProps?.bookmarks ?? [],
             readaloudColor: pendingProps.readaloudColor ?? oldProps?.readaloudColor ?? Color(color: .yellow)!,
             readaloudDecoratorStyle: pendingProps.readaloudDecoratorStyle ?? oldProps?.readaloudDecoratorStyle ?? "highlight",
             customFonts: pendingProps.customFonts ?? oldProps?.customFonts ?? [],
@@ -423,6 +431,8 @@ class EPUBView: ExpoView {
             textAlign: pendingProps.textAlign ?? oldProps?.textAlign ?? TextAlignment.justify,
             marginLeft: pendingProps.marginLeft ?? oldProps?.marginLeft ?? 0,
             marginRight: pendingProps.marginRight ?? oldProps?.marginRight ?? 0,
+            marginTop: pendingProps.marginTop ?? oldProps?.marginTop ?? 0,
+            marginBottom: pendingProps.marginBottom ?? oldProps?.marginBottom ?? 0,
             scrollMode: pendingProps.scrollMode ?? oldProps?.scrollMode ?? false
         )
 
@@ -460,11 +470,19 @@ class EPUBView: ExpoView {
         }
 
         if finalProps.marginLeft != oldProps?.marginLeft {
-            setCssVar("--st-padding-left", "\(finalProps.marginLeft)")
+            setCssVar("--st-padding-left", "\(finalProps.marginLeft)px")
         }
 
         if finalProps.marginRight != oldProps?.marginRight {
-            setCssVar("--st-padding-right", "\(finalProps.marginRight)")
+            setCssVar("--st-padding-right", "\(finalProps.marginRight)px")
+        }
+
+        if finalProps.marginTop != oldProps?.marginTop {
+            setCssVar("--st-padding-top", "\(finalProps.marginTop)px")
+        }
+
+        if finalProps.marginBottom != oldProps?.marginBottom {
+            setCssVar("--st-padding-bottom", "\(finalProps.marginBottom)px")
         }
 
         if props!.isPlaying, let locator = finalProps.locator {
@@ -485,10 +503,6 @@ class EPUBView: ExpoView {
 
         if props!.highlights != oldProps?.highlights {
             decorateHighlights()
-        }
-
-        if props!.bookmarks != oldProps?.bookmarks, let locator = finalProps.locator {
-            findOnPage(locator: locator)
         }
 
         layoutBehavior.keepPlayingLocatorVisible(
@@ -813,6 +827,10 @@ class EPUBView: ExpoView {
 
                 if (Math.abs(targetScrollTop - scroller.scrollTop) < 1) return false;
 
+                if (globalThis.storyteller && storyteller.beginProgrammaticScroll) {
+                    storyteller.beginProgrammaticScroll();
+                }
+
                 try {
                     scroller.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
                 } catch (_) {
@@ -960,155 +978,6 @@ class EPUBView: ExpoView {
         navigatorView.frame = bounds
     }
 
-    func findOnPage(locator: Locator) {
-        layoutBehavior().findOnPage(on: self, locator: locator)
-    }
-
-    fileprivate func findOnPageInScrollLayout(locator: Locator) {
-        guard let epubNav = navigator else {
-            return
-        }
-
-        let bookmarkCandidates = props!.bookmarks.enumerated().compactMap { index, bookmark -> [String: Any]? in
-            guard bookmark.href.isEquivalentTo(locator.href) else {
-                return nil
-            }
-
-            var candidate: [String: Any] = ["index": index]
-            if let fragment = bookmark.locations.fragments.first {
-                candidate["fragment"] = fragment
-            }
-            if let progression = bookmark.locations.progression {
-                candidate["progression"] = progression
-            }
-            return candidate
-        }
-
-        guard let bookmarksData = try? JSONSerialization.data(withJSONObject: bookmarkCandidates),
-              let bookmarksJson = String(data: bookmarksData, encoding: .utf8) else {
-            onBookmarksActivate(["activeBookmarks": []])
-            return
-        }
-
-        Task {
-            let result = await epubNav.evaluateJavaScript("""
-                (function() {
-                    const bookmarks = \(bookmarksJson);
-                    const scroller = document.scrollingElement || document.documentElement;
-                    const viewportHeight = window.innerHeight;
-                    const visibleTopProgression = scroller.scrollHeight > 0
-                        ? scroller.scrollTop / scroller.scrollHeight
-                        : 0;
-                    const visibleBottomProgression = scroller.scrollHeight > 0
-                        ? (scroller.scrollTop + viewportHeight) / scroller.scrollHeight
-                        : 1;
-
-                    return bookmarks.filter((bookmark) => {
-                        if (bookmark.fragment) {
-                            const element = document.getElementById(bookmark.fragment);
-                            if (element) {
-                                const rects = Array.from(element.getClientRects());
-                                const visibleRects = rects.length > 0 ? rects : [element.getBoundingClientRect()];
-                                const isVisible = visibleRects.some((rect) => {
-                                    const isVerticallyVisible = rect.bottom >= 0 && rect.top <= viewportHeight;
-                                    const isHorizontallyVisible = rect.right >= 0 && rect.left <= window.innerWidth;
-                                    return isVerticallyVisible && isHorizontallyVisible;
-                                });
-
-                                if (isVisible) return true;
-                            }
-                        }
-
-                        if (typeof bookmark.progression === 'number') {
-                            return bookmark.progression >= visibleTopProgression &&
-                                bookmark.progression <= visibleBottomProgression;
-                        }
-
-                        return false;
-                    }).map((bookmark) => bookmark.index);
-                })();
-            """)
-
-            switch result {
-            case .failure(let e):
-                print(e)
-                self.onBookmarksActivate(["activeBookmarks": []])
-            case .success(let anyValue):
-                guard let value = anyValue as? [NSNumber] else {
-                    self.onBookmarksActivate(["activeBookmarks": []])
-                    return
-                }
-
-                let activeIndexes = Set(value.map(\.intValue))
-                let found = self.props!.bookmarks.enumerated().compactMap { index, bookmark in
-                    activeIndexes.contains(index) ? bookmark : nil
-                }
-
-                self.onBookmarksActivate(["activeBookmarks": found.map(\.json)])
-            }
-        }
-    }
-
-    fileprivate func findOnPageInPagedLayout(locator: Locator) {
-        guard let epubNav = navigator else {
-            return
-        }
-
-        guard let currentProgression = locator.locations.progression else {
-            return
-        }
-
-        let joinedProgressions = props!.bookmarks
-            .filter { $0.href.isEquivalentTo(locator.href) }
-            .compactMap(\.locations.progression)
-            .map { "\($0)" }
-            .joined(separator: ",")
-
-        let jsProgressionsArray = "[\(joinedProgressions)]"
-
-        Task {
-            let result = await epubNav.evaluateJavaScript("""
-            (function() {
-                const maxScreenX = window.orientation === 0 || window.orientation == 180
-                        ? screen.width
-                        : screen.height;
-
-                function snapOffset(offset) {
-                    const value = offset + 1;
-
-                    return value - (value % maxScreenX);
-                }
-
-                const documentWidth = document.scrollingElement.scrollWidth;
-                const currentPageStart = snapOffset(documentWidth * \(currentProgression));
-                const currentPageEnd = currentPageStart + maxScreenX;
-                return \(jsProgressionsArray).filter((progression) =>
-                    progression * documentWidth >= currentPageStart &&
-                    progression * documentWidth < currentPageEnd
-                );
-            })();
-        """)
-            switch result {
-            case .failure(let e):
-                print(e)
-                self.onBookmarksActivate(["activeBookmarks": []])
-            case .success(let anyValue):
-                guard let value = anyValue as? [Double] else {
-                    self.onBookmarksActivate(["activeBookmarks": []])
-                    return
-                }
-
-                let found = self.props!.bookmarks.filter {
-                    guard let progression = $0.locations.progression else {
-                        return false
-                    }
-                    return value.contains(progression)
-                }
-
-                self.onBookmarksActivate(["activeBookmarks": found.map(\.json)])
-            }
-        }
-    }
 }
 
 extension EPUBView: UIGestureRecognizerDelegate {
@@ -1133,9 +1002,20 @@ extension EPUBView: WKScriptMessageHandler {
                 case "storytellerSelectionCleared":
                     onSelection(["cleared": true])
                 case "storytellerNavPrev":
-                    await self.layoutBehavior().goBackwardFromScript(on: self)
+                    if self.navigationTapsSuppressed {
+                        self.onMiddleTouch()
+                    } else {
+                        await self.layoutBehavior().goBackwardFromScript(on: self)
+                    }
                 case "storytellerNavNext":
-                    await self.layoutBehavior().goForwardFromScript(on: self)
+                    if self.navigationTapsSuppressed {
+                        self.onMiddleTouch()
+                    } else {
+                        await self.layoutBehavior().goForwardFromScript(on: self)
+                    }
+                case "storytellerScroll":
+                    guard let direction = message.body as? String else { return }
+                    self.onScroll(["direction": direction])
                 case "storytellerMiddleTouch":
                     self.onMiddleTouch()
                 case "storytellerInitialLocatorReady":
@@ -1233,6 +1113,50 @@ extension EPUBView: EPUBNavigatorDelegate {
                 }
             })
 
+            storyteller.lastScrollY = null;
+            storyteller.scrollDirection = null;
+            storyteller.lastScrollEmit = 0;
+            storyteller.suppressScrollUntil = 0;
+
+            // Scrolls we start ourselves (following the narration, jumping to a
+            // double tapped sentence) aren't the reader dragging the page, so they
+            // must not be reported as scrolling.
+            storyteller.beginProgrammaticScroll = function beginProgrammaticScroll() {
+                storyteller.suppressScrollUntil = Date.now() + 1200;
+            }
+
+            storyteller.handleScroll = () => {
+                const scroller = document.scrollingElement || document.documentElement;
+                const y = scroller.scrollTop;
+
+                if (storyteller.lastScrollY === null) {
+                    storyteller.lastScrollY = y;
+                    return;
+                }
+
+                if (Date.now() < storyteller.suppressScrollUntil) {
+                    storyteller.lastScrollY = y;
+                    return;
+                }
+
+                const delta = y - storyteller.lastScrollY;
+                if (Math.abs(delta) < 8) return;
+
+                storyteller.lastScrollY = y;
+
+                // Report every gesture, not just changes of direction: scrolling down
+                // twice in a row has to hide the player both times.
+                const direction = delta > 0 ? 'down' : 'up';
+                const now = Date.now();
+                if (direction === storyteller.scrollDirection && now - storyteller.lastScrollEmit < 300) return;
+
+                storyteller.scrollDirection = direction;
+                storyteller.lastScrollEmit = now;
+                window.webkit.messageHandlers.storytellerScroll.postMessage(direction);
+            }
+
+            window.addEventListener('scroll', storyteller.handleScroll, { passive: true });
+
             document.addEventListener('selectionchange', () => {
                 if (document.getSelection().isCollapsed) {
                     window.webkit.messageHandlers.storytellerSelectionCleared.postMessage(null);
@@ -1323,10 +1247,12 @@ extension EPUBView: EPUBNavigatorDelegate {
                 const top = Math.min(...rects.map((rect) => rect.top));
                 const bottom = Math.max(...rects.map((rect) => rect.bottom));
                 const viewportHeight = window.innerHeight;
-                const viewportCenter = viewportHeight / 2;
+                // Anchor the fragment above the middle of the screen, so the
+                // reader can see what comes next while listening.
+                const anchor = viewportHeight * 0.35;
                 const elementCenter = top + ((bottom - top) / 2);
                 const deadZone = Math.min(36, Math.max(16, viewportHeight * 0.04));
-                const delta = elementCenter - viewportCenter;
+                const delta = elementCenter - anchor;
 
                 if (Math.abs(delta) < deadZone) return false;
 
@@ -1334,6 +1260,8 @@ extension EPUBView: EPUBNavigatorDelegate {
                 const maxScrollTop = Math.max(0, scroller.scrollHeight - viewportHeight);
                 const targetScrollTop = Math.min(maxScrollTop, Math.max(0, scroller.scrollTop + delta));
                 if (Math.abs(targetScrollTop - scroller.scrollTop) < 1) return false;
+
+                storyteller.beginProgrammaticScroll();
 
                 try {
                     scroller.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
@@ -1411,6 +1339,8 @@ extension EPUBView: EPUBNavigatorDelegate {
 
             document.body.firstElementChild.style.paddingLeft = "var(--st-padding-left)";
             document.body.firstElementChild.style.paddingRight = "var(--st-padding-right)";
+            document.body.firstElementChild.style.paddingTop = "var(--st-padding-top)";
+            document.body.firstElementChild.style.paddingBottom = "var(--st-padding-bottom)";
         """
 
         userContentController.addUserScript(WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -1418,11 +1348,14 @@ extension EPUBView: EPUBNavigatorDelegate {
         userContentController.add(self, name: "storytellerNavPrev")
         userContentController.add(self, name: "storytellerNavNext")
         userContentController.add(self, name: "storytellerMiddleTouch")
+        userContentController.add(self, name: "storytellerScroll")
         userContentController.add(self, name: "storytellerSelectionCleared")
         userContentController.add(self, name: "storytellerInitialLocatorReady")
 
         setCssVar("--st-padding-left", "\(props!.marginLeft)px")
         setCssVar("--st-padding-right", "\(props!.marginRight)px")
+        setCssVar("--st-padding-top", "\(props!.marginTop)px")
+        setCssVar("--st-padding-bottom", "\(props!.marginBottom)px")
     }
 
     func navigator(_ navigator: ReadiumNavigator.Navigator, presentError error: ReadiumNavigator.NavigatorError) {
@@ -1433,7 +1366,6 @@ extension EPUBView: EPUBNavigatorDelegate {
         let navigator = (navigator as! EPUBNavigatorViewController)
         let shouldSkipLocatorEmission = initialLocatorEmissionInProgress
 
-        findOnPage(locator: locator)
         Task {
             if locator.href != props!.locator?.href || changingResource {
                 changingResource = false

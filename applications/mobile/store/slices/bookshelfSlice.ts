@@ -6,7 +6,6 @@ import {
   type StorytellerTrack,
 } from "@/modules/readium/src/Readium.types"
 import {
-  bookmarkPressed,
   clearReturnPosition,
   navItemPressed,
   returnToPreviousPosition,
@@ -203,14 +202,11 @@ export const bookshelfSlice = createSlice({
         }
       },
     )
-    builder.addMatcher(
-      isAnyOf(bookmarkPressed, navItemPressed),
-      (state, action) => {
-        const { bookUuid, currentLocator } = action.payload
-        if (!currentLocator) return
-        state.returnToPositions[bookUuid] = { locator: currentLocator }
-      },
-    )
+    builder.addMatcher(isAnyOf(navItemPressed), (state, action) => {
+      const { bookUuid, currentLocator } = action.payload
+      if (!currentLocator) return
+      state.returnToPositions[bookUuid] = { locator: currentLocator }
+    })
     builder.addMatcher(
       isAnyOf(clearReturnPosition, returnToPreviousPosition),
       (state, action) => {

@@ -130,7 +130,6 @@ startAppListening({
             book.audiobook?.downloadStatus === "DOWNLOADED" ||
             book.ebook?.downloadStatus === "DOWNLOADED" ||
             book.readaloud?.downloadStatus === "DOWNLOADED" ||
-            book.bookmarks.length ||
             book.highlights.length
           ) {
             preservedDeletedBooks.push(book.uuid)

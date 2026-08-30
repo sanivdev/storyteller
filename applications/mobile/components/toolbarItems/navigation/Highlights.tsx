@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { getHrefChapterTitle, positionToPageCount } from "@/links"
-import { bookmarkPressed } from "@/store/actions"
+import { navItemPressed } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
   useGetBookHighlightsQuery,
@@ -131,7 +131,7 @@ export function Highlights({
           <Button
             onPress={async () => {
               dispatch(
-                bookmarkPressed({
+                navItemPressed({
                   bookUuid,
                   locator: highlight.locator,
                   timestamp: Date.now(),

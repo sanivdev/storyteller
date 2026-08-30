@@ -244,7 +244,6 @@ export type EPUBViewProps = {
   style: StyleProp<ViewStyle>
   bookUuid: UUID
   locator: ReadiumLocator | null
-  bookmarks: ReadiumLocator[]
   highlights: Highlight[]
   colorTheme: { foreground: string; background: string }
   fontScale?: number | undefined
@@ -257,14 +256,14 @@ export type EPUBViewProps = {
   customFonts?: CustomFont[] | undefined
   marginLeft?: number | undefined
   marginRight?: number | undefined
+  marginTop?: number | undefined
+  marginBottom?: number | undefined
   onHighlightTap?: (
     event: NativeSyntheticEvent<{ decoration: UUID; x: number; y: number }>,
   ) => void
-  onBookmarksActivate?: (
-    event: NativeSyntheticEvent<{ activeBookmarks: ReadiumLocator[] }>,
-  ) => void
   onLocatorChange?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
   onMiddleTouch?: (event: NativeSyntheticEvent<void>) => void
+  onScroll?: (event: NativeSyntheticEvent<{ direction: "up" | "down" }>) => void
   onSelection?: (
     event: NativeSyntheticEvent<
       | {
@@ -298,6 +297,7 @@ export type EPUBViewRef = {
   getFragmentPageProportion: (
     fragmentId: string,
   ) => Promise<FragmentPageProportion | null>
+  setNavigationTapsSuppressed: (suppressed: boolean) => Promise<void>
 }
 
 export interface StorytellerTrack {
