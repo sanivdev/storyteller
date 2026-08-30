@@ -1,9 +1,11 @@
 {
-  "platforms": ["ios", "android", "web"],
+  "platforms": [
+    "ios",
+    "web"
+  ],
   "ios": {
-    "modules": ["ReadiumModule"]
-  },
-  "android": {
-    "modules": ["expo.modules.readium.ReadiumModule"]
+    "modules": [
+      "ReadiumModule"
+    ]
   }
 }

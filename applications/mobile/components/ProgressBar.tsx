@@ -5,7 +5,7 @@ import {
   progressViewStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers"
-import { Platform, View } from "react-native"
+import { View } from "react-native"
 import { useCSSVariable } from "uniwind"
 
 import { cn } from "@/lib/utils"
@@ -49,22 +49,6 @@ function ReadOnlyProgressBar({
     accessibilityValue: hasUsableRange
       ? { min: start, max: stop, now: boundedProgress }
       : undefined,
-  }
-
-  if (Platform.OS === "android") {
-    return (
-      <View
-        {...progressBarProps}
-        className={cn("relative min-h-8 justify-center", className)}
-      >
-        <View className="bg-secondary h-4 rounded-xl">
-          <View
-            className="bg-primary h-full rounded-xl"
-            style={{ width: `${progressValue * 100}%` }}
-          />
-        </View>
-      </View>
-    )
   }
 
   return (

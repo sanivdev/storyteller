@@ -1,10 +1,5 @@
-import {
-  ANDROID_DATABASE_PATH,
-  IOS_DOCUMENT_PATH,
-  open,
-} from "@op-engineering/op-sqlite"
+import { IOS_DOCUMENT_PATH, open } from "@op-engineering/op-sqlite"
 import { CamelCasePlugin, Kysely, ParseJSONResultsPlugin } from "kysely"
-import { Platform } from "react-native"
 
 import { logger } from "@/logger"
 
@@ -13,10 +8,7 @@ import { type DB } from "./schema"
 
 export const rawDb = open({
   name: "storyteller.db",
-  location:
-    Platform.OS === "android"
-      ? ANDROID_DATABASE_PATH
-      : `${IOS_DOCUMENT_PATH}/SQLite`,
+  location: `${IOS_DOCUMENT_PATH}/SQLite`,
 })
 
 export const db = new Kysely<DB>({

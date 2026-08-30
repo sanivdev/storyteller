@@ -15002,8 +15002,6 @@ __metadata:
     expo-image: "npm:~57.0.1"
     expo-keep-awake: "npm:~57.0.1"
     expo-linking: "npm:~57.0.3"
-    expo-navigation-bar: "npm:~57.0.2"
-    expo-network-security-config: "npm:^1.1.2"
     expo-router: "npm:~57.0.7"
     expo-secure-store: "npm:~57.0.1"
     expo-sharing: "npm:~57.0.6"
@@ -24434,28 +24432,6 @@ __metadata:
   peerDependencies:
     react-native: "*"
   checksum: 10c0/127a1652d077d615bfa40f69cdd0b9be8e4dd7c64b34c9f498ee335b4f2d12c40f78411840b27e94b0924b7f2ff777b3391438a1186d602dc66ec947667d66ca
-  languageName: node
-  linkType: hard
-
-"expo-navigation-bar@npm:~57.0.2":
-  version: 57.0.2
-  resolution: "expo-navigation-bar@npm:57.0.2"
-  dependencies:
-    debug: "npm:^4.3.2"
-  peerDependencies:
-    expo: "*"
-    react: "*"
-    react-native: "*"
-  checksum: 10c0/c4acacebae3e4d07e8af24634a65163f3325010bd2f0f200ae26cb3df571ed31878db3768bc2b8fe5b181a4645ccd4d2f92bd669eeda29bbab4e6cf40fd42d0b
-  languageName: node
-  linkType: hard
-
-"expo-network-security-config@npm:^1.1.2":
-  version: 1.1.2
-  resolution: "expo-network-security-config@npm:1.1.2"
-  peerDependencies:
-    expo: ">=50.0.0"
-  checksum: 10c0/4102aa90470374b241eed3a5763b771357771017a0737428a5a39faacecdc777c89af601ebd1350e1734b38e74bcb3509985bb792acbeeba9fcba5196f0d170e
   languageName: node
   linkType: hard
 

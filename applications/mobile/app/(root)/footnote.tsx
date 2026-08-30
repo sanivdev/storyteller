@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Platform, View } from "react-native"
+import { View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 
 import Footnote from "@/components/Footnote"
@@ -48,11 +48,7 @@ export default function FootnoteScreen() {
         >
           <View>
             <Footnote
-              footnote={
-                Platform.OS === "ios"
-                  ? footnoteContent.replaceAll(/"/g, '\\"')
-                  : footnoteContent
-              }
+              footnote={footnoteContent.replaceAll(/"/g, '\\"')}
               textColor={foreground}
               dom={{ matchContents: true }}
             />

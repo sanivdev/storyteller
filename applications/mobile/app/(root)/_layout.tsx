@@ -1,5 +1,4 @@
 import { Stack } from "expo-router"
-import { Platform } from "react-native"
 import { useReducedMotion } from "react-native-reanimated"
 
 import { BackButton } from "@/components/BackButton"
@@ -7,7 +6,6 @@ import { useAppDispatch } from "@/store/appState"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 
 export default function ModalLayout() {
-  const modalPresentation = Platform.OS === "android" ? "formSheet" : "modal"
   const reduceMotion = useReducedMotion()
   const dispatch = useAppDispatch()
 
@@ -87,37 +85,37 @@ export default function ModalLayout() {
       <Stack.Screen
         name="listen/[uuid]"
         options={{
-          presentation: modalPresentation,
+          presentation: "modal",
         }}
       />
       <Stack.Screen
         name="custom-theme/index"
         options={{
-          presentation: modalPresentation,
+          presentation: "modal",
         }}
       />
       <Stack.Screen
         name="custom-theme/new"
         options={{
-          presentation: modalPresentation,
+          presentation: "modal",
         }}
       />
       <Stack.Screen
         name="custom-theme/[name]"
         options={{
-          presentation: modalPresentation,
+          presentation: "modal",
         }}
       />
       <Stack.Screen
         name="custom-fonts"
         options={{
-          presentation: modalPresentation,
+          presentation: "modal",
         }}
       />
       <Stack.Screen
         name="log"
         options={{
-          presentation: modalPresentation,
+          presentation: "modal",
         }}
       />
     </Stack>

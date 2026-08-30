@@ -191,7 +191,7 @@ export function MiniPlayer({ book, format, hidden }: Props) {
     bookPrefs && (
       <HideableView
         hidden={hidden}
-        className="ios:pb-[max(calc(env(safe-area-inset-bottom)_-_--spacing(4)),--spacing(2))] android:pb-2 bg-background border-t-foreground border-t px-3"
+        className="ios:pb-[max(calc(env(safe-area-inset-bottom)_-_--spacing(4)),--spacing(2))] bg-background border-t-foreground border-t px-3"
       >
         <View className="-mr-3 flex-row items-center gap-0">
           <ProgressBar

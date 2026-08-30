@@ -77,12 +77,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
               { name: "ReadiumGCDWebServer", modular_headers: true },
             ],
           },
-          android: {
-            compileSdkVersion: 36,
-            targetSdkVersion: 36,
-            buildToolsVersion: "36.0.0",
-            usesCleartextTraffic: true,
-          },
         },
       ],
       [
@@ -119,25 +113,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           },
         },
       ],
-      [
-        "expo-navigation-bar",
-        {
-          enforceContrast: false,
-        },
-      ],
-      ["./plugins/withAndroidJetifier.ts"],
-      ["./plugins/withKeyDownEvents.ts", { keyCodes: [92, 93, 117] }],
-      ["./plugins/withCoreLibraryDesugaring.ts"],
-      ["./plugins/withAndroidAuto.ts"],
-      ["./plugins/withForegroundService.ts"],
-      [
-        "expo-network-security-config",
-        {
-          networkSecurityConfig: "./assets/configs/network_security_config.xml",
-          enable: true,
-        },
-      ],
-      ["./plugins/withNoParcelSizeCrashes.ts"],
       // NOTE: Sentry is _only_ enabled for debug builds used to track down
       // specific crash errors. It is _not_ included in the public Storyteller
       // releases (either in the app stores or on GitLab's release page).
@@ -190,53 +165,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           },
         ],
       },
-    },
-    android: {
-      package: IS_DEV
-        ? "dev.smoores.Storyteller.dev"
-        : "dev.smoores.Storyteller",
-      adaptiveIcon: {
-        foregroundImage: "./assets/Storyteller_Logo.png",
-        backgroundColor: "#ffffff",
-      },
-      permissions: [
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-      ],
-      // This doesn't work yet
-      predictiveBackGestureEnabled: false,
-      intentFilters: [
-        {
-          action: "VIEW",
-          data: [
-            {
-              mimeType: "application/epub+zip",
-              scheme: "content",
-            },
-            {
-              mimeType: "application/epub+zip",
-              scheme: "file",
-            },
-          ],
-          category: ["BROWSABLE", "DEFAULT"],
-        },
-        {
-          action: "VIEW",
-          data: [
-            {
-              mimeType: "*/*",
-              pathPattern: ".*\\.epub",
-              scheme: "content",
-            },
-            {
-              mimeType: "*/*",
-              pathPattern: ".*\\.epub",
-              scheme: "file",
-            },
-          ],
-          category: ["BROWSABLE", "DEFAULT"],
-        },
-      ],
     },
     extra: {
       eas: {

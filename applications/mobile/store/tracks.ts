@@ -1,6 +1,5 @@
-import { documentDirectory, getContentUriAsync } from "expo-file-system/legacy"
+import { documentDirectory } from "expo-file-system/legacy"
 import { Image } from "expo-image"
-import { Platform } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
 import { getServer } from "@/database/servers"
@@ -27,16 +26,7 @@ export async function generateTracks(
       ? await Image.getCachePathAsync(serverCoverUrl)
       : null
 
-  // Convert to content:// URI on Android for Android Auto compatibility
-  if (coverUri && Platform.OS === "android") {
-    try {
-      coverUri = await getContentUriAsync(
-        new URL(coverUri, "file://").toString(),
-      )
-    } catch {
-      // pass
-    }
-  } else if (coverUri) {
+  if (coverUri) {
     coverUri = new URL(coverUri, "file://").toString()
   }
 

@@ -4,11 +4,9 @@
   "main": "index.ts",
   "scripts": {
     "start:device": "APP_VARIANT=development expo start --dev-client",
-    "sim:android": "APP_VARIANT=development expo start --android",
     "sim:ios": "APP_VARIANT=develemopnt expo start --ios",
     "sim": "APP_VARIANT=develemopnt expo start",
     "eas-build-post-install": "./scripts/post-install.sh",
-    "android": "expo run:android",
     "ios": "expo run:ios",
     "rnr": "yarn cli",
     "test": "tsx --test store/**/*.test.ts"
@@ -58,8 +56,6 @@
     "expo-image": "~57.0.1",
     "expo-keep-awake": "~57.0.1",
     "expo-linking": "~57.0.3",
-    "expo-navigation-bar": "~57.0.2",
-    "expo-network-security-config": "^1.1.2",
     "expo-router": "~57.0.7",
     "expo-secure-store": "~57.0.1",
     "expo-sharing": "~57.0.6",

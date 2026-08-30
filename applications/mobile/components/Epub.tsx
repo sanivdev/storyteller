@@ -3,7 +3,7 @@ import Constants from "expo-constants"
 import { useKeepAwake } from "expo-keep-awake"
 import { Tabs, useRouter } from "expo-router"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { DeviceEventEmitter, TouchableOpacity, View } from "react-native"
+import { TouchableOpacity, View } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -37,9 +37,6 @@ type Props = {
   format: "readaloud" | "ebook"
   locator: ReadiumLocator
 }
-
-const forwardNavKeyCodes = [93, 117]
-const backwardNavKeyCodes = [92]
 
 function EpubKeepAwake() {
   useKeepAwake()
@@ -107,21 +104,6 @@ export function Epub({ book, format, locator }: Props) {
   )
 
   const router = useRouter()
-
-  useEffect(() => {
-    const listener = DeviceEventEmitter.addListener(
-      "storyteller:keydown",
-      (event) => {
-        if (forwardNavKeyCodes.includes(event.keyCode)) {
-          epubViewRef.current?.goForward()
-        } else if (backwardNavKeyCodes.includes(event.keyCode)) {
-          epubViewRef.current?.goBackward()
-        }
-      },
-    )
-
-    return () => listener.remove()
-  }, [])
 
   if (isLoadingPreferences || isPreferencesUninitialized) {
     return (
@@ -255,7 +237,7 @@ export function Epub({ book, format, locator }: Props) {
         // box-none so taps in the player's band reach the text underneath once
         // the player is hidden; the player itself stops accepting them then.
         pointerEvents="box-none"
-        className="ios:bottom-0 android:bottom-safe absolute right-0 left-0 z-3"
+        className="ios:bottom-0 absolute right-0 left-0 z-3"
       >
         <MiniPlayer hidden={miniPlayerHidden} book={book} format={format} />
       </View>
