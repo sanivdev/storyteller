@@ -134,7 +134,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     assetBundlePatterns: ["**/*"],
     ios: {
-      supportsTablet: true,
+      // iPhone only.
+      supportsTablet: false,
       bundleIdentifier: IS_DEV
         ? "dev.smoores.Storyteller.dev"
         : "dev.smoores.Storyteller",
@@ -143,12 +144,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
       icon: "./assets/storyteller-ios.icon",
       infoPlist: {
-        // expo only writes the phone key from `orientation`; lock iPad too.
-        "UISupportedInterfaceOrientations~ipad": [
-          "UIInterfaceOrientationPortrait",
-          "UIInterfaceOrientationPortraitUpsideDown",
-        ],
-        UIRequiresFullScreen: true,
         UISupportsDocumentBrowser: true,
         UIFileSharingEnabled: true,
         LSSupportsOpeningDocumentsInPlace: true,
