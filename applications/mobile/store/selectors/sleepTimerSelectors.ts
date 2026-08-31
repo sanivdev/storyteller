@@ -18,7 +18,14 @@ export const getSleepTimer = createSelector(
   (deadline) => (deadline === null ? null : new Date(deadline)),
 )
 
+/**
+ * Hold the screen on only while audio is playing, since nothing is touching the
+ * screen then. Paused — or once the sleep timer has run out — the device is
+ * left to its own idle timer, which every page turn resets anyway.
+ */
 export function getShouldKeepReaderAwake(state: RootState) {
+  if (!state.bookshelf.isPlaying) return false
+
   return (
     state.sleepTimer.status === "off" || state.sleepTimer.status === "running"
   )
