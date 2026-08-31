@@ -29,11 +29,14 @@ const THUMBNAIL_HEIGHT_RATIO = 176 / 116
 interface Props {
   book: BookWithRelations
   width?: number
+  /** Hide the author/title lines to show the cover alone (grid layouts). */
+  showMetadata?: boolean
 }
 
 export function BookThumbnail({
   book,
   width = DEFAULT_THUMBNAIL_WIDTH,
+  showMetadata = true,
 }: Props) {
   const router = useRouter()
   const height = Math.round(width * THUMBNAIL_HEIGHT_RATIO)
@@ -146,7 +149,10 @@ export function BookThumbnail({
   const cover = (
     <Stack
       // should be a more elegant way to get the text a little closer
-      className="relative -mb-3 flex-col justify-center"
+      className={cn(
+        "relative flex-col justify-center",
+        showMetadata && "-mb-3",
+      )}
       style={{ height, width }}
     >
       <View style={{ height, width }}>
@@ -191,7 +197,7 @@ export function BookThumbnail({
           className="overflow-visible"
         >
           {cover}
-          {renderMetadata(width)}
+          {showMetadata && renderMetadata(width)}
         </Pressable>
       </Link>
       <BookThumbnailActionButtons book={book} height={height} width={width} />

@@ -1,44 +1,44 @@
 import * as DocumentPicker from "expo-document-picker"
 import { Link, useRouter } from "expo-router"
-import { EllipsisVertical } from "lucide-react-native"
-import { useEffect, useMemo, useRef } from "react"
+import { Ellipsis, Search } from "lucide-react-native"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
+  FlatList,
   Image,
-  Pressable,
   RefreshControl,
-  ScrollView,
   TouchableOpacity,
   View,
 } from "react-native"
 
+import { BookThumbnail } from "@/components/BookThumbnail"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
-import { Shelf } from "@/components/Shelf"
 import { Group } from "@/components/ui/Group"
 import { Button } from "@/components/ui/button"
+import { GlassSurface } from "@/components/ui/glass"
 import { Icon } from "@/components/ui/icon"
-import { Input } from "@/components/ui/input"
 import { Menu } from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
 import { type BookWithRelations } from "@/database/books"
-import { type Collection } from "@/database/collections"
+import {
+  GRID_COLUMN_GAP,
+  GRID_ROW_GAP,
+  useGridLayout,
+} from "@/hooks/useGridLayout"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import { useListAllServerBooks } from "@/hooks/useListAllServerBooks"
 import { bookImported } from "@/store/actions"
-import { useAppDispatch } from "@/store/appState"
+import { useAppDispatch, useAppSelector } from "@/store/appState"
+import { useListBooksQuery as useListLocalBooksQuery } from "@/store/localApi"
 import {
-  useListBooksQuery as useListLocalBooksQuery,
-  useListCollectionsQuery,
-} from "@/store/localApi"
+  getCurrentlyPlayingBookUuid,
+  getCurrentlyPlayingFormat,
+} from "@/store/selectors/bookshelfSelectors"
 
-import {
-  filterCurrentlyReading,
-  filterNextUp,
-  filterRecentlyAdded,
-  filterStartReading,
-} from "./shelf/[type]"
+const HORIZONTAL_PADDING = 20
+/** Room for the mini player, which only floats over the list when it's shown. */
+const MINI_PLAYER_PADDING = 160
 
 const EMPTY_BOOKS: BookWithRelations[] = []
-const EMPTY_COLLECTIONS: Collection[] = []
 
 async function pickBookFile() {
   const result = await DocumentPicker.getDocumentAsync({
@@ -57,7 +57,6 @@ export default function Home() {
 
   const { isLoading, refetch } = useListAllServerBooks()
   const { data: liveBooks = EMPTY_BOOKS } = useListLocalBooksQuery()
-  const { data: collections = EMPTY_COLLECTIONS } = useListCollectionsQuery()
 
   const staleBooksRef = useRef<BookWithRelations[]>(liveBooks)
 
@@ -84,152 +83,50 @@ export default function Home() {
       )
   }, [books])
 
-  const currentlyReading = useMemo(() => {
-    return filterCurrentlyReading(books)
-  }, [books])
+  const playingBookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
+  const playingFormat = useAppSelector(getCurrentlyPlayingFormat)
+  const miniPlayerShown = !!playingBookUuid && playingFormat !== "ebook"
 
-  const nextUp = useMemo(() => filterNextUp(books), [books])
+  const listRef = useRef<FlatList<BookWithRelations>>(null)
 
-  const startReading = useMemo(() => filterStartReading(books), [books])
+  // The header floats over the list so book covers refract through the glass;
+  // the content is padded by however tall the bar turns out to be.
+  const [headerHeight, setHeaderHeight] = useState(0)
 
-  const recentlyAdded = useMemo(() => filterRecentlyAdded(books), [books])
-
-  const booksByCollection = useMemo(
-    () =>
-      Object.fromEntries(
-        collections.map((collection) => [
-          collection.uuid,
-          books
-            .filter((book) =>
-              book.collections.some((c) => c.uuid === collection.uuid),
-            )
-            .sort(
-              (a, b) =>
-                new Date(b.createdAt).valueOf() -
-                new Date(a.createdAt).valueOf(),
-            ),
-        ]),
-      ),
-    [books, collections],
-  )
-
-  const scrollViewRef = useRef<ScrollView>(null)
+  const { columns, itemWidth } = useGridLayout(HORIZONTAL_PADDING)
 
   return (
-    <View className="pt-safe flex-1 items-center gap-2 bg-transparent">
-      <Group className="items-center gap-2 pr-2 pl-4">
-        <TouchableOpacity
-          accessibilityLabel="Scroll to top"
-          accessibilityRole="button"
-          onPress={() => {
-            scrollViewRef.current?.scrollTo({ y: 0, animated: true })
-          }}
-        >
-          <Image
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            source={require("../../assets/Storyteller_Logo.png")}
-            className="h-12 w-12"
-          />
-        </TouchableOpacity>
-        <Link href="/search" asChild>
-          <Pressable className="grow" accessibilityLabel="Search books">
-            <Input
-              className="min-h-8 text-sm opacity-100"
-              editable={false}
-              focusable={false}
-              pointerEvents="none"
-              placeholder="Search"
-            />
-          </Pressable>
-        </Link>
-        <Menu
-          actions={[
-            {
-              id: "import-book",
-              title: "Import book",
-              onPress: async () => {
-                const uri = await pickBookFile()
-                if (uri) dispatch(bookImported({ url: uri, from: "home" }))
-              },
-            },
-            {
-              id: "settings",
-              title: "Settings",
-              onPress: () => router.push("/settings"),
-            },
-          ]}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            accessibilityLabel="Open home menu"
-          >
-            <Icon as={EllipsisVertical} size={24} className="text-primary" />
-          </Button>
-        </Menu>
-      </Group>
-      <ScrollView
-        className="w-full pl-6"
-        contentContainerClassName="gap-4"
-        ref={scrollViewRef}
+    <View className="flex-1 bg-transparent">
+      <FlatList
+        ref={listRef}
+        data={onDevice}
+        // FlatList can't change its column count in place, so remount on rotation.
+        key={columns}
+        numColumns={columns}
+        keyExtractor={(book) => book.uuid}
+        // Nothing below the covers, so short libraries shouldn't scroll at all.
+        alwaysBounceVertical={false}
+        columnWrapperStyle={{ gap: GRID_COLUMN_GAP }}
+        contentContainerStyle={{
+          gap: GRID_ROW_GAP,
+          paddingHorizontal: HORIZONTAL_PADDING,
+          paddingTop: headerHeight + 8,
+          paddingBottom: miniPlayerShown ? MINI_PLAYER_PADDING : GRID_ROW_GAP,
+        }}
+        renderItem={({ item: book }) => (
+          <BookThumbnail book={book} width={itemWidth} showMetadata={false} />
+        )}
         refreshControl={
           <RefreshControl
             refreshing={isLoading}
+            progressViewOffset={headerHeight}
             onRefresh={() => {
               refetch()
             }}
           />
         }
-      >
-        <Shelf
-          label="On this device"
-          books={onDevice}
-          href={{ pathname: "/shelf/[type]", params: { type: "on-device" } }}
-        />
-        <Shelf
-          label="Currently reading"
-          books={currentlyReading}
-          href={{
-            pathname: "/shelf/[type]",
-            params: { type: "currently-reading" },
-          }}
-        />
-        <Shelf
-          label="Next up"
-          books={nextUp}
-          href={{ pathname: "/shelf/[type]", params: { type: "next-up" } }}
-        />
-        <Shelf
-          label="Start reading"
-          books={startReading}
-          href={{
-            pathname: "/shelf/[type]",
-            params: { type: "start-reading" },
-          }}
-        />
-        <Shelf
-          label="Recently added"
-          books={recentlyAdded}
-          href={{
-            pathname: "/shelf/[type]",
-            params: { type: "recently-added" },
-          }}
-        />
-        {collections.map((collection) => (
-          <Shelf
-            key={collection.uuid}
-            label={collection.name}
-            books={booksByCollection[collection.uuid] ?? []}
-            href={{
-              pathname: "/collection/[uuid]",
-              params: {
-                uuid: collection.uuid,
-              },
-            }}
-          />
-        ))}
-        {books.length === 0 && (
-          <View className="bg-border mr-5 gap-4 rounded p-4">
+        ListEmptyComponent={
+          <View className="bg-border gap-4 rounded p-4">
             <Text>You don’t have any books available, yet!</Text>
             <Text>
               You can{" "}
@@ -241,10 +138,75 @@ export default function Home() {
               to download some.
             </Text>
           </View>
-        )}
-        {/* Spacer for the miniplayer */}
-        <View className="h-40 w-full" />
-      </ScrollView>
+        }
+      />
+      <View
+        className="absolute top-0 right-0 left-0 z-50"
+        onLayout={(event) => {
+          const { height } = event.nativeEvent.layout
+          setHeaderHeight((current) => (current === height ? current : height))
+        }}
+      >
+        <GlassSurface
+          style={{
+            borderBottomLeftRadius: 28,
+            borderBottomRightRadius: 28,
+            overflow: "hidden",
+          }}
+        >
+          <Group className="pt-safe w-full items-center gap-2 pr-3 pb-2 pl-5">
+            <TouchableOpacity
+              accessibilityLabel="Scroll to top"
+              accessibilityRole="button"
+              onPress={() => {
+                listRef.current?.scrollToOffset({ offset: 0, animated: true })
+              }}
+            >
+              <Image
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                source={require("../../assets/Storyteller_Logo.png")}
+                className="h-10 w-10"
+              />
+            </TouchableOpacity>
+            <Text className="font-youngserif grow text-3xl" numberOfLines={1}>
+              Library
+            </Text>
+            <Button
+              variant="ghost"
+              size="icon"
+              accessibilityLabel="Search books"
+              onPress={() => router.push("/search")}
+            >
+              <Icon as={Search} size={22} className="text-primary" />
+            </Button>
+            <Menu
+              actions={[
+                {
+                  id: "import-book",
+                  title: "Import book",
+                  onPress: async () => {
+                    const uri = await pickBookFile()
+                    if (uri) dispatch(bookImported({ url: uri, from: "home" }))
+                  },
+                },
+                {
+                  id: "settings",
+                  title: "Settings",
+                  onPress: () => router.push("/settings"),
+                },
+              ]}
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                accessibilityLabel="Open home menu"
+              >
+                <Icon as={Ellipsis} size={24} className="text-primary" />
+              </Button>
+            </Menu>
+          </Group>
+        </GlassSurface>
+      </View>
       <MiniPlayerWidget />
     </View>
   )

@@ -70,7 +70,6 @@ export default function ModalLayout() {
         }}
       />
       <Stack.Screen name="book/[uuid]" />
-      <Stack.Screen name="shelf/[type]" />
       <Stack.Screen name="author/[uuid]" />
       <Stack.Screen
         name="server"

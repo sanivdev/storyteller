@@ -14998,6 +14998,7 @@ __metadata:
     expo-document-picker: "npm:~57.0.1"
     expo-file-system: "npm:~57.0.1"
     expo-font: "npm:~57.0.1"
+    expo-glass-effect: "npm:~57.0.1"
     expo-haptics: "npm:~57.0.1"
     expo-image: "npm:~57.0.1"
     expo-keep-awake: "npm:~57.0.1"
@@ -24316,7 +24317,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"expo-glass-effect@npm:^57.0.1":
+"expo-glass-effect@npm:^57.0.1, expo-glass-effect@npm:~57.0.1":
   version: 57.0.1
   resolution: "expo-glass-effect@npm:57.0.1"
   peerDependencies:
