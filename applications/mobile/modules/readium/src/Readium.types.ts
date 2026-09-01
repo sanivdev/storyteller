@@ -347,6 +347,27 @@ export type EPUBViewRef = {
    * drawn yet.
    */
   scrollHighlightIntoView: (id: UUID) => Promise<boolean>
+  /**
+   * Where the page actually sits right now, as a JSON `ExactReadingPosition`:
+   * the first visible element and how far its top is from the top of the
+   * window. The saved locator only names an element; this says where on the
+   * screen it was.
+   */
+  getExactPosition: () => Promise<string | null>
+  /**
+   * Puts a saved exact position back. False while the chapter holding it isn't
+   * drawn yet, so the caller can wait and try again.
+   */
+  restoreExactPosition: (positionJson: string) => Promise<boolean>
+}
+
+export type ExactReadingPosition = {
+  href: string
+  /** Null in a plain ebook, which has no read-aloud fragments. */
+  fragmentId: string | null
+  /** -1 when a fragment identifies the element instead. */
+  blockIndex: number
+  offsetTop: number
 }
 
 export interface StorytellerTrack {

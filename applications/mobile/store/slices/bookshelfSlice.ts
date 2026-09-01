@@ -2,6 +2,7 @@ import { type PayloadAction, createSlice, isAnyOf } from "@reduxjs/toolkit"
 
 import { logger } from "@/logger"
 import {
+  type ExactReadingPosition,
   type ReadiumLocator,
   type StorytellerTrack,
 } from "@/modules/readium/src/Readium.types"
@@ -50,6 +51,13 @@ export type BookshelfState = {
   /// reader has taken over. Pausing then must not save the audio's position:
   /// that would be handed back to the open reader as a place to restore.
   readerScrolledWhilePlaying: boolean
+  /// Where each open book's page actually sat on screen, kept as the reader
+  /// moves through it. The saved locator only names an element, and putting
+  /// that element back at the narration's anchor - a third of the way down -
+  /// walks the reader backwards every time the reader view is rebuilt, which
+  /// is what leaving for the library and coming back does. This says where on
+  /// the screen the element was, so it can go back exactly there.
+  exactReadingPositions: Record<UUID, ExactReadingPosition>
 }
 
 const initialState: BookshelfState = {
@@ -69,6 +77,7 @@ const initialState: BookshelfState = {
   pendingHighlightScroll: null,
   readerLocatorWhilePlaying: null,
   readerScrolledWhilePlaying: false,
+  exactReadingPositions: {},
 }
 
 export const bookshelfSlice = createSlice({
@@ -77,6 +86,13 @@ export const bookshelfSlice = createSlice({
   reducers: {
     highlightScrollCompleted(state) {
       state.pendingHighlightScroll = null
+    },
+    readerExactPositionObserved(
+      state,
+      action: PayloadAction<{ bookUuid: UUID; position: ExactReadingPosition }>,
+    ) {
+      const { bookUuid, position } = action.payload
+      state.exactReadingPositions[bookUuid] = position
     },
     bookOpened(
       state,

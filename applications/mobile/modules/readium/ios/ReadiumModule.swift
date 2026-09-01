@@ -244,6 +244,14 @@ public class ReadiumModule: Module {
                 return await view.scrollHighlightIntoView(id: id)
             }
 
+            AsyncFunction("getExactPosition") { (view: EPUBView) -> String? in
+                return await view.getExactPosition()
+            }
+
+            AsyncFunction("restoreExactPosition") { (view: EPUBView, positionJson: String) -> Bool in
+                return await view.restoreExactPosition(positionJson: positionJson)
+            }
+
             AsyncFunction("clearTextSelection") { (view: EPUBView) in
                 view.clearTextSelection()
             }

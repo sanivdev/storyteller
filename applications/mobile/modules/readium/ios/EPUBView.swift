@@ -1083,6 +1083,59 @@ class EPUBView: ExpoView {
         """)
     }
 
+    /// Where the page actually sits: the first visible element and how far its
+    /// top is from the top of the window. Saved as the reader scrolls, so that
+    /// leaving the book and coming back can put the page back as it was rather
+    /// than re-anchor the saved locator a third of the way down the screen.
+    func getExactPosition() async -> String? {
+        let href = navigator?.currentLocation?.href.string ?? ""
+
+        return await evaluateJSONString("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.exactPosition) return null;
+                const position = storyteller.exactPosition();
+                if (!position) return null;
+                position.href = \(javascriptStringLiteral(href));
+                return JSON.stringify(position);
+            })();
+        """)
+    }
+
+    /// Puts a saved exact position back, taking the same JSON `getExactPosition`
+    /// produced. It travels as one string on purpose: an optional `String` and a
+    /// mixed argument list were rejected by the bridge, and the failure came
+    /// back as a bare `FunctionCallException` naming nothing.
+    ///
+    /// False while the chapter holding it isn't drawn yet, so the caller can
+    /// wait and try again.
+    func restoreExactPosition(positionJson: String) async -> Bool {
+        guard let epubNav = navigator else { return false }
+
+        guard let data = positionJson.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let offsetTop = json["offsetTop"] as? Double else {
+            return false
+        }
+
+        let fragmentId = json["fragmentId"] as? String
+        let blockIndex = (json["blockIndex"] as? Int) ?? -1
+        let idLiteral = fragmentId.map { javascriptStringLiteral($0) } ?? "null"
+        let result = await epubNav.evaluateJavaScript("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.restoreExactPosition) return false;
+                return storyteller.restoreExactPosition(\(idLiteral), \(blockIndex), \(offsetTop));
+            })();
+        """)
+
+        switch result {
+        case .success(let value):
+            return (value as? Bool) ?? false
+        case .failure(let error):
+            print(error)
+            return false
+        }
+    }
+
     /// Brings a highlight picked out of the list onto the screen. Returns false
     /// while the chapter holding it isn't drawn yet, so the caller can wait.
     func scrollHighlightIntoView(id: String) async -> Bool {
@@ -2063,6 +2116,74 @@ extension EPUBView: EPUBNavigatorDelegate {
                 }
                 return true;
             }
+
+            // ---------------------------------------------------------------
+            // The exact reading position: what is on screen, measured.
+            //
+            // The saved locator names an element; it doesn't say where on the
+            // screen that element was, and putting it back at the narration's
+            // anchor (35% down) walks the reader a third of a screen backwards
+            // every time the reader is rebuilt - which is what leaving for the
+            // library and coming back does. So remember the first visible
+            // element AND how far its top sat from the top of the window, and
+            // put it back at the same distance.
+            storyteller.visibleBox = function visibleBox(element) {
+                if (!element) return null;
+
+                const rects = Array.from(element.getClientRects())
+                    .filter((rect) => rect.width > 0 && rect.height > 0);
+                if (rects.length === 0) return null;
+
+                return {
+                    top: Math.min(...rects.map((rect) => rect.top)),
+                    bottom: Math.max(...rects.map((rect) => rect.bottom)),
+                };
+            };
+
+            storyteller.exactPosition = function exactPosition() {
+                // A read-aloud book gives us fragments, which survive a reflow.
+                const fragmentIds = storyteller.fragmentIds || [];
+                for (const fragmentId of fragmentIds) {
+                    const box = storyteller.visibleBox(document.getElementById(fragmentId));
+                    if (!box || box.bottom <= 0) continue;
+                    return { fragmentId: fragmentId, blockIndex: -1, offsetTop: box.top };
+                }
+
+                // A plain ebook has none: fall back on the reader's own blocks,
+                // by their order in the chapter.
+                const blocks = document.querySelectorAll(storyteller.topLevelBlockSelector);
+                for (let index = 0; index < blocks.length; index++) {
+                    const box = storyteller.visibleBox(blocks[index]);
+                    if (!box || box.bottom <= 0) continue;
+                    return { fragmentId: null, blockIndex: index, offsetTop: box.top };
+                }
+
+                return null;
+            };
+
+            storyteller.restoreExactPosition = function restoreExactPosition(fragmentId, blockIndex, offsetTop) {
+                let element = fragmentId ? document.getElementById(fragmentId) : null;
+                if (!element && blockIndex >= 0) {
+                    const blocks = document.querySelectorAll(storyteller.topLevelBlockSelector);
+                    element = blocks[blockIndex] || null;
+                }
+
+                const box = storyteller.visibleBox(element);
+                if (!box) return false;
+
+                const scroller = document.scrollingElement || document.documentElement;
+                const maxScrollTop = Math.max(0, scroller.scrollHeight - window.innerHeight);
+                const target = Math.min(
+                    maxScrollTop,
+                    Math.max(0, scroller.scrollTop + (box.top - offsetTop))
+                );
+
+                // Ours, not a gesture: this must not arm the cooldown that stops
+                // the narration from recentering.
+                storyteller.beginProgrammaticScroll(target);
+                scroller.scrollTop = target;
+                return true;
+            };
 
             readium.findFirstVisibleLocator = function findFirstVisibleLocator() {
                 let firstVisibleFragmentId = null;

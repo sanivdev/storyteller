@@ -2,7 +2,7 @@ import deepmerge from "deepmerge"
 import Constants from "expo-constants"
 import { useKeepAwake } from "expo-keep-awake"
 import { Tabs, useRouter } from "expo-router"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TouchableOpacity, View } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
@@ -12,6 +12,7 @@ import { logger } from "@/logger"
 import { EPUBView } from "@/modules/readium"
 import {
   type EPUBViewRef,
+  type ExactReadingPosition,
   type HighlightSpan,
   type ReadiumLocator,
   type TextSelection,
@@ -159,6 +160,133 @@ export function Epub({ book, format, locator }: Props) {
       if (timeout) clearTimeout(timeout)
     }
   }, [pendingHighlightScroll, book.uuid, dispatch])
+
+  // Leaving for the library tears this reader down, and coming back rebuilds it
+  // from the saved locator - which only names an element, and lands it a third
+  // of the way down the screen where the narration wants it. So keep track of
+  // where the page really sits, and put it back there.
+  const savedExactPosition = useAppSelector(
+    (state) => state.bookshelf.exactReadingPositions[book.uuid],
+  )
+
+  // Restoring happens once, at mount, against the values as they were then: the
+  // saved position goes on changing underneath us as we record new ones.
+  const positionToRestore = useRef(savedExactPosition)
+  const openedAtHref = useRef(locator.href)
+  const openedWhilePlaying = useRef(isPlaying)
+  const restoreDone = useRef(false)
+  const readerTookOver = useRef(false)
+
+  useEffect(() => {
+    const target = positionToRestore.current
+
+    // Nothing to put back; a position from another chapter would land the
+    // reader anywhere. And while the narration plays it decides where the page
+    // sits - the audio kept going while we were away, so anything saved before
+    // we left is already stale.
+    if (
+      !target ||
+      openedWhilePlaying.current ||
+      target.href !== openedAtHref.current
+    ) {
+      restoreDone.current = true
+      return
+    }
+
+    let cancelled = false
+    let timeout: ReturnType<typeof setTimeout> | null = null
+
+    async function attempt(attemptsLeft: number, restoresLeft: number) {
+      if (cancelled || readerTookOver.current) {
+        restoreDone.current = true
+        return
+      }
+
+      let restored = false
+      try {
+        restored =
+          (await epubViewRef.current?.restoreExactPosition(
+            JSON.stringify(target),
+          )) ?? false
+      } catch {
+        // Called this early, the native view often isn't attached yet, and the
+        // bridge rejects the call while it decodes the view argument. That is
+        // the same "not ready yet" a false return means, so wait and ask again
+        // rather than give up on the first try.
+        restored = false
+      }
+      if (cancelled) return
+
+      // A failure means the chapter isn't drawn yet - wait and ask again.
+      // A success can still be undone a moment later, because Readium restores
+      // its own position when the chapter relayouts, so put it back a few more
+      // times before leaving the page alone.
+      const nextAttempts = restored ? attemptsLeft : attemptsLeft - 1
+      const nextRestores = restored ? restoresLeft - 1 : restoresLeft
+
+      if (nextAttempts <= 0 || nextRestores <= 0) {
+        restoreDone.current = true
+        return
+      }
+
+      timeout = setTimeout(
+        () => void attempt(nextAttempts, nextRestores),
+        restored ? 300 : 250,
+      )
+    }
+
+    void attempt(20, 4)
+
+    return () => {
+      cancelled = true
+      if (timeout) clearTimeout(timeout)
+    }
+  }, [])
+
+  // Measuring costs a round trip to the web view, so it waits for the page to
+  // settle rather than following every scroll event.
+  const captureTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const captureExactPosition = useCallback(() => {
+    // Before the restore lands, what is on screen is the position we are about
+    // to correct: recording it would overwrite the one we came back for.
+    if (!restoreDone.current) return
+
+    if (captureTimeout.current) clearTimeout(captureTimeout.current)
+    captureTimeout.current = setTimeout(() => {
+      captureTimeout.current = null
+
+      void (async () => {
+        let json: string | null = null
+        try {
+          json = (await epubViewRef.current?.getExactPosition()) ?? null
+        } catch {
+          return
+        }
+        if (!json) return
+
+        dispatch(
+          bookshelfSlice.actions.readerExactPositionObserved({
+            bookUuid: book.uuid,
+            position: JSON.parse(json) as ExactReadingPosition,
+          }),
+        )
+      })()
+    }, 300)
+  }, [book.uuid, dispatch])
+
+  useEffect(
+    () => () => {
+      if (captureTimeout.current) clearTimeout(captureTimeout.current)
+    },
+    [],
+  )
+
+  // The page also moves without the reader touching it: the narration walking
+  // forward, a double tap, a chapter turn. All of those change the locator.
+  useEffect(() => {
+    captureExactPosition()
+  }, [locator, captureExactPosition])
 
   // A remembered reading spot only means anything while this reader is on
   // screen.
@@ -324,8 +452,13 @@ export function Epub({ book, format, locator }: Props) {
             if (isPlaying) {
               dispatch(bookshelfSlice.actions.readerScrolledWhilePlaying())
             }
-            // Auto scrolling follows the narration; it shouldn't hide the player.
-            if (isPlaying) return
+            // The reader moving the page themselves outranks anything we were
+            // still putting back, and gives us a new place to remember.
+            readerTookOver.current = true
+            captureExactPosition()
+            // Only the reader's own gestures reach here, narration scrolling
+            // included: scrolling down hides the player whether or not the audio
+            // is playing, and a tap or a double tap brings it back.
             if (event.nativeEvent.direction !== "down") return
 
             setMiniPlayerHidden(true)
