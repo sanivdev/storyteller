@@ -121,6 +121,11 @@ export const nextTrackPressed = createAction("nextTrackPressed")
 
 export const prevTrackPressed = createAction("prevTrackPressed")
 
+// Jump to the next / previous narrated sentence. No button dispatches these
+// anymore: the reader's mini player skips by seconds instead (see the
+// `skipIntervals` preference). Kept, along with their listener in
+// `store/listeners/playerListeners.ts`, so sentence-by-sentence navigation can
+// be wired up again elsewhere without rebuilding it.
 export const nextFragmentPressed = createAction("nextFragmentPressed")
 
 export const previousFragmentPressed = createAction("previousFragmentPressed")

@@ -63,6 +63,10 @@ export const defaultPreferences: Preferences = {
   hideStatusbar: {
     enabled: true,
   },
+  skipIntervals: {
+    rewind: 15,
+    forward: 30,
+  },
   logLevel: "info",
 }
 
@@ -98,6 +102,13 @@ type LayoutPreferences = {
 type AudioPreferences = {
   speed: number
   readaloudSpeed: number
+}
+
+// How far the rewind / forward buttons jump, in seconds. Shared by the reader's
+// mini player and the audio-only player so both buttons behave the same way.
+export type SkipIntervalPreferences = {
+  rewind: number
+  forward: number
 }
 
 type AutomaticRewindPreferences = {
@@ -143,6 +154,7 @@ export interface Preferences {
   customFonts: CustomFont[]
   hideStatusbar: HideStatusbarPreferences
   automaticRewind: AutomaticRewindPreferences
+  skipIntervals: SkipIntervalPreferences
   logLevel: "debug" | "info" | "error"
   floatingToolbar: boolean
 }

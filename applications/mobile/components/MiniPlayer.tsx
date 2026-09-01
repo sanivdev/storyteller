@@ -1,22 +1,23 @@
-import { FastForward, Rewind } from "lucide-react-native"
+import { RotateCcw, RotateCw } from "lucide-react-native"
 import { useMemo, useRef } from "react"
 import { TouchableOpacity, View } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
+import { defaultPreferences } from "@/database/preferencesTypes"
 import { cn } from "@/lib/utils"
 import { getHrefChapterTitle, positionToPageCount } from "@/links"
+import { Storyteller } from "@/modules/readium"
 import {
   bookDetailPressed,
   miniPlayerSliderChapterPositionChanged,
-  nextFragmentPressed,
   playerPositionSeeked,
   playerTotalPositionSeeked,
-  previousFragmentPressed,
 } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
   useGetBookPositionsQuery,
   useGetBookPreferencesQuery,
+  useGetGlobalPreferencesQuery,
 } from "@/store/localApi"
 import {
   formatTimeHuman,
@@ -47,6 +48,14 @@ type Props = {
 export function MiniPlayer({ book, format, hidden }: Props) {
   const locator = book.position?.locator
   const { data: bookPrefs } = useGetBookPreferencesQuery({ uuid: book.uuid })
+  const { data: globalPrefs } = useGetGlobalPreferencesQuery()
+  // Global preferences load asynchronously; fall back to the defaults so the
+  // buttons still skip a sensible amount on the very first render.
+  const rewindSeconds =
+    globalPrefs?.skipIntervals?.rewind ?? defaultPreferences.skipIntervals.rewind
+  const forwardSeconds =
+    globalPrefs?.skipIntervals?.forward ??
+    defaultPreferences.skipIntervals.forward
   const position = useAppSelector(getPosition)
   const bookPosition = useAppSelector(getBookPosition)
   const bookDuration = useAppSelector(getBookDuration)
@@ -227,23 +236,23 @@ export function MiniPlayer({ book, format, hidden }: Props) {
           {format !== "ebook" && (
             <>
               <Button
-                accessibilityLabel="Previous section"
+                accessibilityLabel={`Rewind ${rewindSeconds} seconds`}
                 variant="ghost"
                 onPress={() => {
-                  dispatch(previousFragmentPressed())
+                  Storyteller.seekBy(-rewindSeconds)
                 }}
               >
-                <Icon as={Rewind} size={20} />
+                <Icon as={RotateCcw} size={20} />
               </Button>
               <PlayPause automaticRewind={false} buttonSize="default" />
               <Button
-                accessibilityLabel="Next section"
+                accessibilityLabel={`Forward ${forwardSeconds} seconds`}
                 variant="ghost"
                 onPress={() => {
-                  dispatch(nextFragmentPressed())
+                  Storyteller.seekBy(forwardSeconds)
                 }}
               >
-                <Icon as={FastForward} size={20} />
+                <Icon as={RotateCw} size={20} />
               </Button>
             </>
           )}

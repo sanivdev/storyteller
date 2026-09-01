@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { PortalHost } from "@/components/ui/portal-context"
 import { Text } from "@/components/ui/text"
+import { defaultPreferences } from "@/database/preferencesTypes"
 import {
   AUDIOBOOK_TOC_LOOKAHEAD_SECONDS,
   Storyteller,
@@ -27,7 +28,10 @@ import {
 import { type ReadiumLink } from "@/modules/readium/src/Readium.types"
 import { playerPositionSeeked } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
-import { useGetBookQuery } from "@/store/localApi"
+import {
+  useGetBookQuery,
+  useGetGlobalPreferencesQuery,
+} from "@/store/localApi"
 import {
   formatTime,
   getCurrentTrackDuration,
@@ -49,6 +53,15 @@ export default function PlayerScreen() {
 
   const { data: book } = useGetBookQuery(uuid ? { uuid } : skipToken)
   const locator = book?.position?.locator
+
+  const { data: globalPrefs } = useGetGlobalPreferencesQuery()
+  // Global preferences load asynchronously; fall back to the defaults so the
+  // buttons still skip a sensible amount on the very first render.
+  const rewindSeconds =
+    globalPrefs?.skipIntervals?.rewind ?? defaultPreferences.skipIntervals.rewind
+  const forwardSeconds =
+    globalPrefs?.skipIntervals?.forward ??
+    defaultPreferences.skipIntervals.forward
 
   const dispatch = useAppDispatch()
   const isLoading = useAppSelector(getIsAudioLoading)
@@ -224,22 +237,22 @@ export default function PlayerScreen() {
               <Icon as={SkipBack} size={32} />
             </Button>
             <Button
-              accessibilityLabel="Rewind 15 seconds"
+              accessibilityLabel={`Rewind ${rewindSeconds} seconds`}
               variant="ghost"
               size="icon"
               onPress={() => {
-                Storyteller.seekBy(-15)
+                Storyteller.seekBy(-rewindSeconds)
               }}
             >
               <Icon as={RotateCcw} size={32} />
             </Button>
             <PlayPause size={80} />
             <Button
-              accessibilityLabel="Forward 30 seconds"
+              accessibilityLabel={`Forward ${forwardSeconds} seconds`}
               variant="ghost"
               size="icon"
               onPress={() => {
-                Storyteller.seekBy(30)
+                Storyteller.seekBy(forwardSeconds)
               }}
             >
               <Icon as={RotateCw} size={32} />

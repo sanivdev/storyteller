@@ -14,6 +14,7 @@ import { LoadingView } from "@/components/LoadingView"
 import { LoginButton } from "@/components/LoginButton"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { ReadingSettings } from "@/components/ReadingSettings"
+import { SkipIntervalPicker } from "@/components/SkipIntervalPicker"
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Slider } from "@/components/ui/slider"
@@ -92,6 +93,35 @@ export default function Settings() {
               <Text>Add server</Text>
             </Button>
           </Link>
+        </View>
+        <View className="mt-8">
+          <Text variant="h2">Skip Intervals</Text>
+          <Text variant="p" className="text-sm">
+            Adjust the amount skipped when using the rewind and forward buttons
+            in the reader and in the Player.
+          </Text>
+          <View className="my-3 w-full gap-4">
+            <SkipIntervalPicker
+              label="Rewind"
+              value={preferences.skipIntervals.rewind}
+              onValueChange={(value) => {
+                updatePreference({
+                  name: "skipIntervals",
+                  value: { ...preferences.skipIntervals, rewind: value },
+                })
+              }}
+            />
+            <SkipIntervalPicker
+              label="Forward"
+              value={preferences.skipIntervals.forward}
+              onValueChange={(value) => {
+                updatePreference({
+                  name: "skipIntervals",
+                  value: { ...preferences.skipIntervals, forward: value },
+                })
+              }}
+            />
+          </View>
         </View>
         <View className="mt-8">
           <Text variant="h2">Automatic Rewind</Text>
