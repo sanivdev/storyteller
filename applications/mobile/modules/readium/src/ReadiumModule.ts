@@ -35,6 +35,12 @@ declare class ReadiumModule extends NativeModule<ReadiumEvents> {
   ): Promise<ReadiumManifest | string>
   buildAudiobookManifest(bookUuid: UUID): Promise<ReadiumManifest>
   locateLink(bookUuid: UUID, link: ReadiumLink): Promise<ReadiumLocator>
+  startBookSearch(bookUuid: UUID, query: string): Promise<string>
+  nextBookSearchResults(searchId: string): Promise<{
+    done: boolean
+    results: ReadiumLocator[]
+  }>
+  closeBookSearch(searchId: string): Promise<void>
   getPositions(bookUuid: UUID): Promise<ReadiumLocator[]>
   getResource(bookUuid: UUID, link: ReadiumLink): Promise<string>
   getClip(bookUuid: UUID, locator: ReadiumLocator): Promise<ReadiumClip>

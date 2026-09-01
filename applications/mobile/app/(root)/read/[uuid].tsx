@@ -27,6 +27,7 @@ export default function BookScreen() {
     segments.includes("navigation-menu") ||
     segments.includes("speed-menu") ||
     segments.includes("reading-settings") ||
+    segments.includes("book-search") ||
     segments.includes("footnote")
   const isNotBackground = useIsNotBackground()
 

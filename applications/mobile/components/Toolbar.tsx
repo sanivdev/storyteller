@@ -11,6 +11,7 @@ import {
 } from "@/store/selectors/bookshelfSelectors"
 
 import { NavigationItem } from "./toolbarItems/NavigationItem"
+import { SearchItem } from "./toolbarItems/SearchItem"
 import { SettingsItem } from "./toolbarItems/SettingsItem"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
 import { SpeedItem } from "./toolbarItems/SpeedItem"
@@ -34,6 +35,7 @@ export function Toolbar({ mode }: Props) {
   return (
     <>
       <View className="flex-row items-center gap-1">
+        {mode === "text" && <SearchItem />}
         {mode === "text" && <SettingsItem />}
         {mode === "audio" && <SleepTimerItem />}
         {mode === "text" && (

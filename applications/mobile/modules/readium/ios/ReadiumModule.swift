@@ -188,6 +188,21 @@ public class ReadiumModule: Module {
             ]
         }
 
+        AsyncFunction("startBookSearch") { (bookId: String, query: String) async throws -> String in
+            return try await BookSearchService.shared.start(bookId: bookId, query: query)
+        }
+
+        AsyncFunction("nextBookSearchResults") { (searchId: String) async throws -> [String : Any] in
+            guard let locators = try await BookSearchService.shared.next(searchId: searchId) else {
+                return ["done": true, "results": []]
+            }
+            return ["done": false, "results": locators.map { $0.json }]
+        }
+
+        AsyncFunction("closeBookSearch") { (searchId: String) async in
+            await BookSearchService.shared.close(searchId: searchId)
+        }
+
         AsyncFunction("locateLink") { (bookId: String, linkJson: [String : Any]) async throws-> [String : Any]? in
             let link = try Link(json: linkJson)
             let locator = await BookService.shared.locateLink(for: bookId, link: link)

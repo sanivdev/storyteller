@@ -47,6 +47,15 @@ export default function ModalLayout() {
         }}
       />
       <Stack.Screen
+        name="book-search"
+        options={{
+          presentation: "formSheet",
+          sheetAllowedDetents: [1],
+          sheetGrabberVisible: false,
+          sheetLargestUndimmedDetentIndex: "none",
+        }}
+      />
+      <Stack.Screen
         name="reading-settings"
         options={{
           presentation: "formSheet",

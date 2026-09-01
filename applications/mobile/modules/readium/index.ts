@@ -61,6 +61,28 @@ export async function locateLink(
   return locator
 }
 
+export async function startBookSearch(
+  bookUuid: UUID,
+  query: string,
+): Promise<string> {
+  return await ReadiumModule.startBookSearch(bookUuid, query)
+}
+
+/**
+ * Returns the matches found in the next resource of the publication, or null
+ * once the whole book has been scanned.
+ */
+export async function nextBookSearchResults(
+  searchId: string,
+): Promise<ReadiumLocator[] | null> {
+  const { done, results } = await ReadiumModule.nextBookSearchResults(searchId)
+  return done ? null : results
+}
+
+export async function closeBookSearch(searchId: string): Promise<void> {
+  await ReadiumModule.closeBookSearch(searchId)
+}
+
 export async function getPositions(bookUuid: UUID): Promise<ReadiumLocator[]> {
   const positions = await ReadiumModule.getPositions(bookUuid)
   return positions
