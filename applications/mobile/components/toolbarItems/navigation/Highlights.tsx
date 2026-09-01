@@ -10,17 +10,14 @@ import { Stack } from "@/components/ui/Stack"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useColorTheme } from "@/hooks/useColorTheme"
-import { getHrefChapterTitle, positionToPageCount } from "@/links"
 import { navItemPressed } from "@/store/actions"
-import { useAppDispatch, useAppSelector } from "@/store/appState"
+import { useAppDispatch } from "@/store/appState"
 import {
   useGetBookHighlightsQuery,
-  useGetBookPositionsQuery,
   useGetBookPreferencesQuery,
   useGetBookQuery,
   useGetGlobalPreferencesQuery,
 } from "@/store/localApi"
-import { getCurrentlyPlayingFormat } from "@/store/selectors/bookshelfSelectors"
 import { type UUID } from "@/uuid"
 
 interface Props {
@@ -29,14 +26,7 @@ interface Props {
   onClose?: () => void
 }
 
-export function Highlights({
-  bookUuid: bookUuidProp,
-  format: formatProp,
-  onClose,
-}: Props) {
-  const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
-  const bookUuid = bookUuidProp
-  const format = formatProp ?? selectedFormat
+export function Highlights({ bookUuid, onClose }: Props) {
   const paddingBottom = useReaderFormSheetScrollPaddingBottom()
   const dispatch = useAppDispatch()
   const { dark } = useColorTheme()
@@ -46,52 +36,6 @@ export function Highlights({
   const { data: book } = useGetBookQuery(
     bookUuid ? { uuid: bookUuid } : skipToken,
   )
-
-  const toc =
-    format === "readaloud"
-      ? book?.readaloud?.epubManifest?.toc
-      : format === "ebook"
-        ? book?.ebook?.manifest?.toc
-        : undefined
-
-  const highlightTitles = useMemo(() => {
-    return (
-      highlights?.map((highlight) => {
-        return (
-          (toc ? getHrefChapterTitle(highlight.locator.href, toc) : null) ??
-          highlight.locator.title ??
-          "Untitled chapter"
-        )
-      }) ?? []
-    )
-  }, [highlights, toc])
-
-  const { data: positions } = useGetBookPositionsQuery(
-    bookUuid && (format === "readaloud" || format === "ebook")
-      ? { bookUuid, format }
-      : skipToken,
-  )
-
-  const highlightPages = useMemo(() => {
-    if (!positions) return []
-
-    return (
-      highlights?.map((highlight) => {
-        const chapterPositions = positions.filter(
-          (position) => position.href === highlight.locator.href,
-        )
-        const highlightPosition =
-          (chapterPositions.findIndex(
-            (position) =>
-              (position.locations?.progression ?? 0) >=
-              (highlight.locator.locations?.progression ?? 0),
-          ) ?? 0) + 1
-
-        const highlightPage = positionToPageCount(highlightPosition)
-        return highlightPage
-      }) ?? []
-    )
-  }, [highlights, positions])
 
   const { data: bookPreferences } = useGetBookPreferencesQuery(
     bookUuid ? { uuid: bookUuid } : skipToken,
@@ -126,8 +70,10 @@ export function Highlights({
       contentContainerClassName="px-2 pt-2"
       contentContainerStyle={{ paddingBottom }}
     >
-      {highlights.map((highlight, index) => (
-        <View key={highlight.uuid} className="py-0.5">
+      {highlights.map((highlight) => (
+        // The passages read as a list on their own, in reading order. A chapter
+        // title above each one only repeated itself down the page.
+        <View key={highlight.uuid} className="py-1.5">
           <Button
             onPress={async () => {
               dispatch(
@@ -136,6 +82,7 @@ export function Highlights({
                   locator: highlight.locator,
                   timestamp: Date.now(),
                   currentLocator: book?.position?.locator,
+                  highlightUuid: highlight.uuid,
                 }),
               )
               onClose?.()
@@ -143,10 +90,6 @@ export function Highlights({
             variant="ghost"
             className="active:bg-secondary h-auto flex-col items-start rounded-md border border-transparent px-3 py-3 sm:h-auto"
           >
-            <Text className="text-sm font-bold">{highlightTitles[index]}</Text>
-            {highlight.locator.locations?.position && (
-              <Text className="my-2 text-xs">Page {highlightPages[index]}</Text>
-            )}
             {highlight.locator.text?.highlight && (
               <Text
                 className="text-justify text-sm underline decoration-solid"

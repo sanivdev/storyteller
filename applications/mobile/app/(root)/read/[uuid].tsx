@@ -4,7 +4,6 @@ import { useEffect } from "react"
 import { Epub } from "@/components/Epub"
 import { LoadingView } from "@/components/LoadingView"
 import { useIsFocused } from "@/hooks/useIsFocused"
-import { useIsNotBackground } from "@/hooks/useIsNotBackground"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { useGetBookQuery } from "@/store/localApi"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
@@ -29,17 +28,17 @@ export default function BookScreen() {
     segments.includes("reading-settings") ||
     segments.includes("book-search") ||
     segments.includes("footnote")
-  const isNotBackground = useIsNotBackground()
 
   const isAudioLoading = useAppSelector(
     (state) => state.bookshelf.isAudioLoading,
   )
+  // The reader stays mounted while the app is in the background. Tearing it
+  // down rebuilt the Readium WebView on every return, and it came back at the
+  // last *saved* locator - which lags behind the screen, and is re-anchored a
+  // third of the way down - so each trip to another app quietly walked the
+  // reader backwards.
   const showEpub =
-    !!book &&
-    !!locator &&
-    (isFocused || isReaderSheetOpen) &&
-    isNotBackground &&
-    !isAudioLoading
+    !!book && !!locator && (isFocused || isReaderSheetOpen) && !isAudioLoading
 
   useEffect(() => {
     dispatch(bookshelfSlice.actions.bookOpened({ bookUuid: uuid, format }))

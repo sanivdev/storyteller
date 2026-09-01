@@ -227,6 +227,178 @@ inconnu » très loin de la cause. Faire `cd ios && pod install` avant le rebuil
 **Compilé et installé sur le simulateur ; le parcours dans l'app reste à vérifier par
 le user.**
 
+### Session du 2026-09-01 (soir) — refonte du surlignage, non commité
+
+Trois défauts signalés par le user : un même mot pouvait porter plusieurs highlights
+(donc plusieurs lignes dans la liste), et supprimer un highlight tenait de l'exploit.
+
+**La clé technique : ne jamais comparer deux locators.** Un highlight est stocké en
+locator Readium, c'est-à-dire une *citation* (`text.before/highlight/after`) recollée
+sur le document au moment de le dessiner. Deux citations ne se comparent pas. Tout ce
+qui décide d'un chevauchement se calcule donc dans la WebView, en **offsets de
+caractères dans `document.body.textContent`** — exactement l'espace dans lequel Readium
+découpe ses propres locators de sélection (`readium-reflowable.js`, la fonction qui
+construit `{highlight, before, after}` à partir de `body.textContent` et de 200
+caractères de contexte rognés au mot). `storyteller.locatorTextForSpan()` reproduit ce
+découpage à l'identique, sinon la citation pourrait se recoller sur une *autre*
+occurrence des mêmes mots.
+
+Deux ressources déjà là, qu'il ne faut pas réécrire :
+
+- `readium.getDecorations('highlights').items` expose, pour chaque décoration,
+  `{ id, decoration, range }` — le **Range DOM** du highlight tel qu'il est dessiné.
+  C'est la seule source fiable de la position d'un highlight existant.
+- `navigator.currentLocation.copy(text:)` : c'est mot pour mot ce que fait Readium
+  pour fabriquer le locator d'une sélection (`EPUBNavigatorViewController.swift`
+  l. 1233). `buildHighlightLocator` fait pareil, donc les locators produits sont
+  indiscernables de ceux d'avant.
+
+**Nouveau geste.** Un clic rapide sur un highlight pose la **sélection native** sur ses
+mots (`storyteller.selectHighlight`), et le menu s'ouvre avec sa couleur en surbrillance.
+La pastille reste allumée tant que la sélection reste **dans** le highlight ; dès
+qu'elle déborde, un clic fabrique un autre highlight et la pastille s'éteint pour le
+dire. Les règles sont dans `components/highlightPlan.ts` (fonction pure) et couvertes
+par `components/highlightPlan.test.ts` — 9 cas, `yarn test` les inclut désormais.
+
+**Deux pièges rencontrés, tous deux résolus dans le script injecté :**
+
+1. `selectionchange` est maintenant **entièrement débouncé (100 ms), y compris la
+   disparition de la sélection**. Poser une sélection par le code fait
+   `removeAllRanges()` puis `addRange()` : l'instant vide entre les deux partait en
+   « sélection annulée » et refermait le menu qu'on venait d'ouvrir.
+2. Le tap sur un highlight est **retiré aux autres gestes** : notre écouteur de clic
+   sort tout de suite si le point tombe sur une décoration (`decorationAtPoint`), sans
+   quoi le même tap tournait la page ou rappelait le lecteur audio. C'est la règle de
+   priorité demandée par le user.
+
+**Ménage des doublons existants :** `getBookHighlights` (dans `store/localApi.ts`)
+supprime les lignes dont (href, citation, contexte avant) sont identiques à une autre.
+Rien ne peut les distinguer, et ce sont exactement les doublons que le user voyait.
+
+**Vérifié par le user dans le simulateur : les poignées natives apparaissent bien sur une
+sélection posée par le code.** Trois retouches ont suivi :
+
+1. **La liste des highlights** ne montre plus ni titre de chapitre ni numéro de page,
+   seulement les passages, espacés, dans l'ordre de lecture (demande du user).
+2. **Sélectionner à la main dans un highlight existant** allume désormais sa pastille :
+   `storyteller.selectionSpan()` renvoie le highlight qui **contient** la sélection
+   (`enclosingHighlight`), et le menu le prend comme highlight en cours d'édition. Une
+   fois adopté il le reste, même si les poignées sortent de ses bords — c'est ce à quoi
+   ressemble un highlight qu'on déplace.
+3. **On ne pouvait pas tirer une poignée du premier coup** : le menu se fermait et la
+   sélection ne suivait pas le doigt ; il fallait toucher la poignée une deuxième fois.
+   Ce n'était pas WebKit : le `SelectionMenu` posait un **calque invisible plein écran**
+   (`styles.backdrop`) pour se fermer au tap à côté. Il avalait le premier toucher.
+   Supprimé — la sélection qui s'annule ferme déjà le menu.
+
+### Session du 2026-09-01 (nuit) — aller au highlight depuis la liste
+
+Deux demandes du user, la liste des highlights étant maintenant nue (ni chapitre ni
+page) :
+
+- **Le bouton « Back to previous position »** a été retiré de la feuille de navigation
+  (`app/(root)/navigation-menu/_layout.tsx`). Le composant
+  `NavigationReturnControl.tsx`, l'état `returnToPositions` et les actions
+  `clearReturnPosition` / `returnToPreviousPosition` **restent en place** : le user veut
+  refaire cette fonctionnalité mieux plus tard.
+- **Taper un highlight y emmène le lecteur.** `navItemPressed` porte désormais un
+  `highlightUuid` facultatif ; le slice le range dans
+  `bookshelf.pendingHighlightScroll`, et `Epub.tsx` réclame
+  `scrollHighlightIntoView(uuid)` toutes les 250 ms (20 essais) jusqu'à ce que le
+  chapitre soit dessiné, puis vide l'état.
+
+**Pourquoi ce détour plutôt que de laisser faire le locator.** Naviguer vers le locator
+d'un highlight amène bien la bonne partie du livre — Readium retrouve la citation — mais
+il colle la ligne **en haut du viewport**, c'est-à-dire sous la barre d'outils, et sans
+la moindre marge de lecture. Le défilement explicite passe par
+`storyteller.scrollElementIntoView`, celui qui suit la narration : le highlight se pose
+à `readingAnchorRatio` (35 % de la hauteur), exactement là où atterrit une phrase lue.
+
+*Détail qui fait que c'est court :* un `Range` se mesure comme un élément — les deux
+répondent à `getClientRects()` — donc `elementCenter()` et `scrollElementIntoView()`
+acceptent le Range du highlight sans une ligne de plus. Ce Range vient de
+`readium.getDecorations('highlights').items`, seule source fiable de la position
+réellement dessinée.
+
+### Highlights présents dans la liste, absents de la page — résolu
+
+Symptôme : au **démarrage à froid** de l'app, aucun highlight n'apparaît dans le texte,
+alors qu'ils sont listés. App déjà lancée : tout va bien. Et le highlight invisible reste
+**cliquable**, et le clic depuis la liste l'atteint — ce qui excluait d'emblée un
+problème de données ou de résolution du texte.
+
+**Cause, mesurée et non devinée.** Readium construit la boîte de chaque décoration puis
+l'attache à la page **dans un `requestAnimationFrame`**
+(`readium-reflowable.js`, fonction `c()` du groupe : `requestAnimationFrame(function(){
+null != o && document.body.append(o) })`). Au démarrage à froid, cette image n'arrive
+jamais — la WebView ne dessine pas encore — donc les boîtes existent, complètes, et ne
+sont jamais posées. Relevé de la sonde, premier passage puis les suivants :
+
+```
+items=2 withRange=2 withContainer=2 containerInDom=0   ← construites, détachées
+items=2 withRange=2 withContainer=2 containerInDom=2   ← après relayout
+```
+
+**Correctif :** `requestLayout()` reprogramme l'attache, et à ce moment-là la vue est
+vivante. Il est déclenché de deux côtés, indépendants l'un de l'autre :
+
+- **depuis la page** — `load` puis un `setTimeout` à 1,2 s (`EPUBView.swift`, fin du
+  script injecté) ;
+- **depuis le natif** — `redrawHighlightsIfMissing()` compte les décorations résolues à
+  0,8 s puis toutes les 2 s (4 passages) ; s'il en manque, il **efface puis repose**
+  (redemander la même liste ne fait rien : Readium n'envoie que la *différence*), sinon
+  il fait re-mesurer.
+
+Le script enveloppe aussi `registerDecorationTemplates` pour redessiner quand les
+gabarits arrivent : une décoration posée avant eux est conservée mais jamais peinte
+(`if (!i) return void I("Unknown decoration style")`). Course jamais observée en
+pratique, garde-fou gardé — il ne coûte rien.
+
+**Deux pièges qui ont coûté cher, à retenir :**
+
+1. **Une affectation de fonction suivie d'une parenthèse, dans le script injecté, tue
+   tout ce qui suit.**
+
+   ```js
+   storyteller.foo = function () { … }   // ← pas de point-virgule
+   (function bar() { … })(0);            // ← lu comme un APPEL de foo
+   ```
+
+   `node --check` valide, le build passe, et l'erreur n'apparaît nulle part : tout ce
+   qui suit dans le script n'existe simplement plus. Ici, c'est
+   `updateEndOfChapterSpacer` qui a disparu — le user a vu la fin de chapitre recollée
+   en bas de l'écran, et c'est **ce symptôme-là** qui a mis sur la piste. Écrire les
+   fonctions auxiliaires en `storyteller.x = function x() {}` puis les appeler sur une
+   ligne à part, jamais en IIFE.
+2. **`print` Swift ne ressort pas** via `simctl launch --console-pty` dans cette app
+   (la note antérieure du handoff est fausse sur ce point) : le flux s'arrête au
+   chargement du bundle JS. Ce qui marche : écrire dans un fichier de
+   `Documents/`, puis le lire depuis le Mac avec
+   `find ~/Library/Developer/CoreSimulator/Devices/<UDID>/data/Containers/Data/Application -name "<fichier>"`.
+   La sonde qui a tranché faisait dix lignes et a donné la réponse en un essai, après
+   trois hypothèses fausses.
+
+**Garde-fou gardé côté TS :** `highlights ?? []` était un ordre, pas une absence — tant
+que la requête RTK n'a pas répondu, `data` vaut `undefined`, et envoyer `[]` au natif
+fait faire à Readium un `clear()` de toutes les décorations. `Epub.tsx` garde la
+dernière liste connue (`lastKnownHighlights`).
+
+**Méthode de test sans interface**, à réutiliser :
+
+```
+xcrun simctl terminate <UDID> dev.smoores.Storyteller.dev
+xcrun simctl launch <UDID> dev.smoores.Storyteller.dev
+xcrun simctl openurl <UDID> "storyteller:///read/<bookUuid>?format=readaloud"
+xcrun simctl io <UDID> screenshot shot.png
+```
+
+Le lien profond ouvre le lecteur sans toucher à l'interface, et la capture se lit
+directement. Attention : le lecteur **réécrit sa position de lecture au lancement**,
+donc fixer une position dans la base ne tient pas — c'est ce qui rend le cadrage des
+captures imprévisible.
+
+**Vérifié dans le simulateur, à froid : les highlights sont dessinés dès l'ouverture.**
+
 ### Bug corrigé au passage : la marge latérale ne s'appliquait qu'au premier paragraphe
 
 Trouvé en cherchant pourquoi l'aperçu « mentait » — il était fidèle, c'est le lecteur
@@ -261,6 +433,119 @@ explique pourquoi il faut composer à partir d'eux :
 
 Si une nouvelle règle a besoin d'un sélecteur, le définir **là**, à côté des autres,
 pour que les exclusions ne puissent pas diverger.
+
+### Session du 2026-09-01 (nuit) — retour d'arrière-plan : le lecteur reculait, non commité
+
+Symptôme du user : quitter l'app pour une autre, revenir, et retrouver la page
+« rechargée » à une position différente. Analyse avant de toucher — trois mécanismes
+empilés, dont le premier vient d'upstream :
+
+1. **Le lecteur était détruit dès le passage en arrière-plan.**
+   `app/(root)/read/[uuid].tsx` faisait dépendre `showEpub` de `useIsNotBackground()`.
+   Sur `AppState === "background"`, `<Epub>` était démonté et la WebView Readium avec
+   lui ; le retour reconstruisait tout. C'est ça, le « rechargement ». (Le hook date du
+   commit upstream `aa236ade`, pas de nos sessions. `"inactive"` compte comme
+   non-arrière-plan, donc le sélecteur d'apps ne déclenchait rien.)
+
+2. **Au remontage, la position vient de la base**, `book.position.locator` — pas de
+   l'écran quitté. Or les petits défilements ne sont pas enregistrés :
+   `emitCurrentLocator` (`EPUBView.swift`) n'émet rien tant que le fragment du locator
+   courant est encore **visible ne serait-ce qu'en partie** (`isFirstClientRectOnScreen`).
+   On peut donc scroller près d'un écran entier sans que rien ne soit sauvegardé.
+
+3. **La restauration n'est pas symétrique de l'enregistrement.** On enregistre
+   `firstVisibleElementLocator()` — l'élément du **haut** de l'écran ; on restaure via
+   `go(locator:, scrollAfterNavigation: true)` → `scrollElementIntoView`, qui place le
+   **centre** de cet élément à **35 %** de la hauteur (`readingAnchorRatio`). Le
+   paragraphe qui était en haut se retrouve au tiers de l'écran : **on recule d'environ
+   un tiers d'écran à chaque retour**, toujours dans le même sens. Cette ancre à 0.35
+   est faite pour la narration (voir venir le texte suivant) ; elle n'a aucun sens sur
+   un chemin de restauration.
+
+**Correctif retenu (option A, une ligne de TS) :** `isNotBackground` retiré de la
+condition `showEpub` — le lecteur reste monté en arrière-plan, donc plus de
+reconstruction, plus de restauration, plus de recalage. Le hook `useIsNotBackground`
+reste en place : `components/toolbarItems/SleepTimerItem.tsx` s'en sert toujours.
+**Vérifié par le user dans le simulateur.**
+
+**Cas résiduel connu, à ne pas confondre avec un retour du bug :** si iOS tue l'app en
+arrière-plan (mémoire, très longue absence), le retour est un vrai lancement et le
+décalage d'un tiers d'écran réapparaît. C'est l'option B qui le couvrirait — voir les
+pistes de reprise.
+
+**Écarté par le user, à ne pas rouvrir sans raison :** la synchro serveur
+(`positionSyncListener.ts`, boucle de 3 s qui ne tourne que quand l'app est active,
+donc qui repart exactement au premier plan, et qui sur 409 tire la position du serveur
+et dispatche `serverPositionUpdated`). C'était le second suspect, mais le user ne se
+connecte pas ailleurs entre-temps. Signature qui les distingue : décalage **régulier,
+vers l'arrière, d'un tiers d'écran** = points 2-3 ; saut **variable ou lointain** =
+synchro serveur.
+
+### Session du 2026-09-01 (fin de soirée) — dégagement de la barre d'outils, non commité
+
+Symptôme du user : beaucoup de blanc au début des chapitres, et surtout **on pouvait
+remonter au-dessus du texte**. Exigence posée : « on ne doit pas être capable de
+scroller vers le haut ».
+
+**Cause.** La WebView occupe tout l'écran et la barre d'outils flotte par-dessus, donc
+il faut réserver sa hauteur. On le faisait en `padding-top` CSS sur le premier bloc du
+document (`--st-padding-top`, alimenté par la prop `marginTop` = hauteur mesurée de la
+barre). Or **un padding est du contenu** : ce blanc appartient à la page, il se parcourt
+au doigt. C'est ça, la zone morte.
+
+Pire, le mécanisme prévu pour ce besoin existait et on le désactivait :
+`navigatorContentInset` renvoyait `.zero`. En mode défilement, Readium en fait un
+`scrollView.contentInset` (`EPUBReflowableSpreadView.swift:104`), c'est-à-dire une
+**butée** : le défilement s'arrête là, il n'y a rien au-dessus.
+
+**Correctif.** `navigatorContentInset` renvoie la hauteur de la barre, et la ligne
+`document.body.firstElementChild.style.paddingTop` disparaît du script injecté. La
+variable CSS `--st-padding-top` reste stampée : le script en a besoin pour savoir quelle
+part du viewport la barre couvre.
+
+Piège d'ordonnancement : Readium ne recalcule l'inset que depuis `applySettings()`,
+`safeAreaInsetsDidChange()` et `traitCollectionDidChange()` — jamais au gré de nos props.
+Or la barre est mesurée (`onLayout`) *après* la construction du premier chapitre. D'où
+`applyTopContentInset()`, qui repousse la valeur sur les vues de défilement déjà
+construites. Sans lui, ça ne marcherait qu'à partir du deuxième chapitre.
+
+**Mesuré, pas déduit** (`web` = cadre de la WKWebView en coordonnées écran) :
+
+```
+avant :  web (12, 0, 378, 844)   scrollY 0 → bodyTop 35   ← texte sous la barre
+après :  web (12, 92, 378, 752)  scrollY 0 = butée, vvOffsetTop 0
+```
+
+`vvOffsetTop: 0` est le point qui comptait : le repère JavaScript n'est **pas** décalé
+par l'inset, donc `readingAnchorRatio` (0.35) continue de viser la zone visible et
+l'ancrage de la narration n'avait rien à corriger.
+
+**Ce qui reste, et qu'on garde volontairement :** ~137 pt de blanc avant la première
+ligne, entièrement dus au livre (`marTop: 35px` sur le bloc + ~100 pt de marge interne à
+l'épigraphe de Dune). Décision du user : **on laisse le choix de l'éditeur.** Ne pas le
+plafonner sans demande explicite.
+
+**Le piège de mesure qui a coûté trois hypothèses fausses.** `window.innerHeight` valait
+752 sur un écran de 844 ; j'en ai conclu que la WebView commençait à 92 et que le
+dégagement était compté deux fois. Faux : ces 92 pt manquants étaient le **mini-lecteur
+audio** en bas, qui réduit la vue quand il est affiché. `innerHeight` ne dit rien de la
+position de la vue à l'écran. Ce qui a tranché, c'est de logguer le **cadre natif**
+(`self.convert(self.bounds, to: nil)`) au même instant que le relevé JS — corrélation
+directe, plus d'arithmétique à l'aveugle. À refaire de cette façon.
+
+Deux détails de la recette d'instrumentation, appris à la dure :
+
+- **`override` est interdit dans une extension Swift.** Une sonde en `override func
+  layoutSubviews()` posée dans une `extension EPUBView` ne compile pas. La mettre dans le
+  corps de la classe, ou se greffer sur une méthode existante (ici :
+  `userContentController(_:didReceive:)`, en lisant la géométrie **avant** le `Task`,
+  pour que ce soit le cadre tel qu'il est disposé à cet instant).
+- Filtrer la sortie de `expo run:ios` avec `grep` **cache l'erreur de compilation**
+  (`xcodebuild` la met sur plusieurs lignes). Rediriger tout le log dans un fichier, puis
+  grepper le fichier.
+
+**Vérifié dans le simulateur** (cadre natif + capture) ; ressenti du geste à confirmer
+par le user.
 
 ### Bugs connus, en attente
 
@@ -430,8 +715,13 @@ It can be removed once everything works, but leave it alone until then.
    de narration quand l'audio joue. À noter : le correctif de `updateEndOfChapterSpacer`
    (elle ne touche plus au scroll) en a peut-être déjà réglé une partie — mesurer ce
    qu'il reste avant d'écrire quoi que ce soit.
-2. Vérifier l'import d'une police personnalisée (correctif `PortalHost`).
-3. Corriger le bug de suppression de police décrit plus haut.
+2. **Option B du bug de retour d'arrière-plan**, si iOS tue l'app assez souvent pour
+   que ça gêne : enregistrer la position exacte au passage en arrière-plan (émission
+   forcée, sans le filtre « encore visible ») et restaurer l'élément **en haut** plutôt
+   qu'à 35 %. Swift + TS, rebuild natif. Corrigerait aussi les autres remontages (retour
+   depuis la bibliothèque).
+3. Vérifier l'import d'une police personnalisée (correctif `PortalHost`).
+4. Corriger le bug de suppression de police décrit plus haut.
 
 ## Debugger la WebView Readium (méthode qui a marché)
 

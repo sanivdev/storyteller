@@ -344,6 +344,44 @@ export const localApi = createApi({
       },
       invalidatesTags: ["Highlights"],
     }),
+    /**
+     * Applies a whole highlight edit at once - the rows a merge, a resize or a
+     * split leaves behind. Doing it in one mutation keeps the reader from seeing
+     * the intermediate states, where a word is briefly highlighted twice or not
+     * at all.
+     */
+    applyHighlightPlan: build.mutation<
+      null,
+      {
+        bookUuid: UUID
+        deletes: UUID[]
+        recolor: { uuid: UUID; color: HighlightTint } | null
+        creates: {
+          highlightId: UUID
+          color: HighlightTint
+          locator: ReadiumLocator
+        }[]
+      }
+    >({
+      async queryFn({ bookUuid, deletes, recolor, creates }) {
+        for (const uuid of deletes) {
+          await deleteHighlight(uuid)
+        }
+        if (recolor) {
+          await updateHighlight(recolor.uuid, { color: recolor.color })
+        }
+        for (const { highlightId, color, locator } of creates) {
+          await createHighlight({
+            uuid: highlightId,
+            bookUuid,
+            color,
+            locator: JSON.stringify(locator),
+          })
+        }
+        return { data: null }
+      },
+      invalidatesTags: ["Highlights"],
+    }),
     updateHighlight: build.mutation<
       null,
       { highlightId: UUID; color: HighlightTint }
@@ -370,10 +408,28 @@ export const localApi = createApi({
     getBookHighlights: build.query<Highlight[], { bookUuid: UUID }>({
       async queryFn({ bookUuid }) {
         const highlights = await getBookHighlights(bookUuid)
+
+        // Highlights made before a word could only belong to one of them: the
+        // same passage stored several times over, listed several times over.
+        // Nothing can tell them apart, so only the first survives.
+        const seen = new Set<string>()
+        const unique: Highlight[] = []
+        for (const highlight of highlights) {
+          const key = [
+            highlight.locator.href,
+            highlight.locator.text?.highlight,
+            highlight.locator.text?.before,
+          ].join("\u0000")
+          if (seen.has(key)) {
+            await deleteHighlight(highlight.uuid)
+            continue
+          }
+          seen.add(key)
+          unique.push(highlight)
+        }
+
         return {
-          data: highlights.sort((a, b) =>
-            compareLocators(a.locator, b.locator),
-          ),
+          data: unique.sort((a, b) => compareLocators(a.locator, b.locator)),
         }
       },
       providesTags: () => ["Highlights"],
@@ -528,6 +584,7 @@ export const localApi = createApi({
 })
 
 export const {
+  useApplyHighlightPlanMutation,
   useCancelDownloadMutation,
   useCreateHighlightMutation,
   useCreateServerMutation,

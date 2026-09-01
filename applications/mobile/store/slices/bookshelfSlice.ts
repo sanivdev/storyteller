@@ -33,6 +33,11 @@ export type BookshelfState = {
   /// Frozen snapshot of the text the reader had in front of them, taken when the
   /// reading settings open so the preview can restyle it live.
   settingsPreviewPassage: string | null
+  /// A highlight the reader picked out of the list. Navigating to its locator
+  /// only brings the right part of the book on screen; the reader still has to
+  /// find the words. The reader component takes it from here and scrolls the
+  /// highlight itself into view, once the chapter holding it is drawn.
+  pendingHighlightScroll: { bookUuid: UUID; highlightUuid: UUID } | null
 }
 
 const initialState: BookshelfState = {
@@ -49,12 +54,16 @@ const initialState: BookshelfState = {
   returnToPositions: {},
   footnoteContent: null,
   settingsPreviewPassage: null,
+  pendingHighlightScroll: null,
 }
 
 export const bookshelfSlice = createSlice({
   name: "bookshelf",
   initialState,
   reducers: {
+    highlightScrollCompleted(state) {
+      state.pendingHighlightScroll = null
+    },
     bookOpened(
       state,
       action: PayloadAction<{
@@ -196,7 +205,12 @@ export const bookshelfSlice = createSlice({
       },
     )
     builder.addMatcher(isAnyOf(navItemPressed), (state, action) => {
-      const { bookUuid, currentLocator } = action.payload
+      const { bookUuid, currentLocator, highlightUuid } = action.payload
+
+      state.pendingHighlightScroll = highlightUuid
+        ? { bookUuid, highlightUuid }
+        : null
+
       if (!currentLocator) return
       state.returnToPositions[bookUuid] = { locator: currentLocator }
     })

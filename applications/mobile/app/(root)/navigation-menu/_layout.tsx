@@ -1,10 +1,9 @@
-import { Tabs, router, useGlobalSearchParams, usePathname } from "expo-router"
+import { Tabs, useGlobalSearchParams, usePathname } from "expo-router"
 import { Highlighter, ListTree } from "lucide-react-native"
 import { useEffect } from "react"
 import { View } from "react-native"
 import { useCSSVariable } from "uniwind"
 
-import { NavigationReturnControl } from "@/components/toolbarItems/navigation/NavigationReturnControl"
 import {
   getNavigationMenuTabFromPathname,
   setLastNavigationMenuTab,
@@ -53,10 +52,6 @@ export default function NavigationMenuLayout() {
       >
         <View className="bg-muted-foreground/40 h-1 w-12 rounded-full" />
       </View>
-      <NavigationReturnControl
-        bookUuid={params.uuid}
-        onReturn={() => router.dismiss()}
-      />
       <View className="flex-1">
         <Tabs
           safeAreaInsets={{ bottom: 0 }}

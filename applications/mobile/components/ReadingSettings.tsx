@@ -249,7 +249,7 @@ export function ReadingSettings({ bookUuid }: Props) {
         )}
       </View>
       <Text variant="h2" className="mt-4 border-b-0 pb-0">
-        Margins
+        Margins{!bookUuid && " defaults"}
       </Text>
       <View className="my-3 w-full gap-2">
         <View className="w-full flex-row items-center justify-between gap-4">

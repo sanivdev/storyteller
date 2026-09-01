@@ -72,6 +72,8 @@ export const navItemPressed = createAction(
     locator: ReadiumLocator
     timestamp: number
     currentLocator?: ReadiumLocator | undefined
+    /** Set when the item is a highlight, so the reader can scroll to the words. */
+    highlightUuid?: UUID | undefined
   }) => ({ payload }),
 )
 

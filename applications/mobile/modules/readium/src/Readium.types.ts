@@ -262,20 +262,20 @@ export type EPUBViewProps = {
   marginTop?: number | undefined
   marginBottom?: number | undefined
   onHighlightTap?: (
-    event: NativeSyntheticEvent<{ decoration: UUID; x: number; y: number }>,
+    event: NativeSyntheticEvent<{
+      decoration: UUID
+      x: number
+      y: number
+      start?: number
+      end?: number
+      text?: string
+    }>,
   ) => void
   onLocatorChange?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
   onMiddleTouch?: (event: NativeSyntheticEvent<void>) => void
   onScroll?: (event: NativeSyntheticEvent<{ direction: "up" | "down" }>) => void
   onSelection?: (
-    event: NativeSyntheticEvent<
-      | {
-          x: number
-          y: number
-          locator: ReadiumLocator
-        }
-      | { cleared: true }
-    >,
+    event: NativeSyntheticEvent<TextSelection | { cleared: true }>,
   ) => void
   onDoubleTouch?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
   onError?: (
@@ -294,6 +294,31 @@ export type FragmentPageProportion = {
   proportionOnCurrentPage: number
 }
 
+/**
+ * A span of text, counted in characters of the chapter's text content. Two
+ * text-quote locators can't be compared, so highlights are merged, resized and
+ * split in this space instead.
+ */
+export type TextSpan = {
+  start: number
+  end: number
+}
+
+export type HighlightSpan = TextSpan & { id: UUID }
+
+export type TextSelection = TextSpan & {
+  text: string
+  x: number
+  y: number
+  /** The highlight the selection sits inside, if it sits inside one. */
+  enclosingHighlight?: HighlightSpan | null
+}
+
+export type HighlightGeometry = {
+  selection: TextSelection | null
+  highlights: HighlightSpan[]
+}
+
 export type EPUBViewRef = {
   goForward: () => Promise<void>
   goBackward: () => Promise<void>
@@ -302,6 +327,22 @@ export type EPUBViewRef = {
   ) => Promise<FragmentPageProportion | null>
   setNavigationTapsSuppressed: (suppressed: boolean) => Promise<void>
   getPreviewPassage: () => Promise<string | null>
+  /**
+   * The current selection and every highlight drawn on the current chapter,
+   * as a JSON `HighlightGeometry`.
+   */
+  getHighlightGeometry: () => Promise<string | null>
+  /** Turns a span back into a locator that can be stored. */
+  buildHighlightLocator: (
+    start: number,
+    end: number,
+  ) => Promise<ReadiumLocator | null>
+  clearTextSelection: () => Promise<void>
+  /**
+   * Scrolls a highlight into view. False while the chapter holding it is not
+   * drawn yet.
+   */
+  scrollHighlightIntoView: (id: UUID) => Promise<boolean>
 }
 
 export interface StorytellerTrack {

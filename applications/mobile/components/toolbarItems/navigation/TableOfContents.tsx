@@ -143,7 +143,7 @@ function TableOfContentsLink({
           },
         )}
       >
-        <Text className="text-sm font-bold">{link.title}</Text>
+        <Text className="text-sm font-normal">{link.title}</Text>
       </Button>
       {link.children?.map((child) => (
         <View key={child.href} className="pl-4">

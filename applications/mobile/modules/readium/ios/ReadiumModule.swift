@@ -232,6 +232,22 @@ public class ReadiumModule: Module {
                 return await view.getFragmentPageProportion(fragmentId: fragmentId)
             }
 
+            AsyncFunction("getHighlightGeometry") { (view: EPUBView) -> String? in
+                return await view.getHighlightGeometry()
+            }
+
+            AsyncFunction("buildHighlightLocator") { (view: EPUBView, start: Int, end: Int) -> [String: Any]? in
+                return await view.buildHighlightLocator(start: start, end: end)
+            }
+
+            AsyncFunction("scrollHighlightIntoView") { (view: EPUBView, id: String) -> Bool in
+                return await view.scrollHighlightIntoView(id: id)
+            }
+
+            AsyncFunction("clearTextSelection") { (view: EPUBView) in
+                view.clearTextSelection()
+            }
+
             Prop("bookUuid") { (view: EPUBView, prop: String) in
                 view.pendingProps.bookId = prop
             }

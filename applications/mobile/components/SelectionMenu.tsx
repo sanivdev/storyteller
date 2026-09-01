@@ -1,34 +1,36 @@
 import Clipboard from "@react-native-clipboard/clipboard"
 import { skipToken } from "@reduxjs/toolkit/query"
-import {
-  Pressable,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from "react-native"
+import { type RefObject } from "react"
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
+import { type HighlightTint } from "@/colors"
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { CopyIcon } from "@/icons/CopyIcon"
 import { TrashIcon } from "@/icons/TrashIcon"
-import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import {
-  useCreateHighlightMutation,
-  useDeleteHighlightMutation,
+  type EPUBViewRef,
+  type HighlightGeometry,
+  type HighlightSpan,
+  type ReadiumLocator,
+  type TextSelection,
+} from "@/modules/readium/src/Readium.types"
+import {
+  useApplyHighlightPlanMutation,
   useGetHighlightQuery,
-  useUpdateHighlightMutation,
 } from "@/store/localApi"
 import { type UUID, randomUUID } from "@/uuid"
 
 import { HighlightColorPicker } from "./HighlightColorPicker"
+import { isEditingActiveHighlight, planHighlightEdit } from "./highlightPlan"
 
 type Props = {
   bookUuid: UUID
   x: number
   y: number
-  locator: ReadiumLocator
-  existingHighlight?: UUID | null
+  selection: TextSelection | null
+  activeHighlight: HighlightSpan | null
+  epubViewRef: RefObject<EPUBViewRef | null>
   onClose: () => void
 }
 
@@ -36,95 +38,142 @@ export function SelectionMenu({
   bookUuid,
   x,
   y,
-  locator,
-  existingHighlight: highlightUuid,
+  selection,
+  activeHighlight,
+  epubViewRef,
   onClose,
 }: Props) {
   const dimensions = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const { background } = useColorTheme()
-  const [createHighlight] = useCreateHighlightMutation()
-  const [updateHighlight] = useUpdateHighlightMutation()
-  const [deleteHighlight] = useDeleteHighlightMutation()
+  const [applyHighlightPlan] = useApplyHighlightPlanMutation()
   const { data: existingHighlight } = useGetHighlightQuery(
-    highlightUuid ? { uuid: highlightUuid } : skipToken,
+    activeHighlight ? { uuid: activeHighlight.id } : skipToken,
   )
 
-  const numIcons = existingHighlight ? 7 : 6
+  const active =
+    activeHighlight && existingHighlight
+      ? {
+          ...activeHighlight,
+          color: existingHighlight.color as HighlightTint,
+        }
+      : null
+
+  const numIcons = active ? 7 : 6
   const panelWidth = numIcons * (24 + 16)
   const leftOffset = Math.max(
     16, // Minimum left padding
     Math.min(x - panelWidth / 2, dimensions.width - panelWidth - 16), // Prevent overflow on the right side
   )
 
-  return (
-    <>
-      <View
-        style={[
-          styles.menu,
-          {
-            backgroundColor: background,
-            top: Math.max(y - 40, insets.top),
-            left: leftOffset,
-          },
-        ]}
-      >
-        <HighlightColorPicker
-          value={existingHighlight?.color}
-          onChange={(color) => {
-            if (existingHighlight) {
-              updateHighlight({ highlightId: existingHighlight.uuid, color })
-              onClose()
-              return
-            }
+  async function apply(color: HighlightTint) {
+    const view = epubViewRef.current
+    if (!view) return
 
-            createHighlight({
-              highlightId: randomUUID(),
-              color,
-              locator,
-              bookUuid,
-            })
-            onClose()
-          }}
-        />
+    try {
+      await applyToReader(view, color)
+    } catch {
+      // The reader went away mid-edit - the book closed, the view rebuilt. The
+      // menu goes with it; there is nothing left to apply the colour to.
+      onClose()
+    }
+  }
+
+  async function applyToReader(view: EPUBViewRef, color: HighlightTint) {
+    // The selection is read back from the document rather than from the last
+    // event: it is the reader's handles, wherever they were left, that say what
+    // this tap means.
+    const geometryJson = await view.getHighlightGeometry()
+    const geometry = geometryJson
+      ? (JSON.parse(geometryJson) as HighlightGeometry)
+      : null
+
+    const plan = planHighlightEdit({
+      color,
+      selection: geometry?.selection ?? selection,
+      active,
+      highlights: geometry?.highlights ?? [],
+    })
+
+    const creates: {
+      highlightId: UUID
+      color: HighlightTint
+      locator: ReadiumLocator
+    }[] = []
+    for (const create of plan.creates) {
+      const locator = await view.buildHighlightLocator(create.start, create.end)
+      if (!locator) continue
+      creates.push({ highlightId: randomUUID(), color: create.color, locator })
+    }
+
+    await applyHighlightPlan({
+      bookUuid,
+      deletes: plan.deletes,
+      recolor: plan.recolor,
+      creates,
+    })
+
+    void view.clearTextSelection().catch(() => {})
+    onClose()
+  }
+
+  return (
+    // No backdrop: it used to sit over the whole page and ate the first touch
+    // on a selection handle, which closed the menu instead of dragging the
+    // selection. Tapping the text drops the selection, and that closes the menu.
+    <View
+      style={[
+        styles.menu,
+        {
+          backgroundColor: background,
+          top: Math.max(y - 40, insets.top),
+          left: leftOffset,
+        },
+      ]}
+    >
+      <HighlightColorPicker
+        // Lit only while a tap still acts on this highlight; once the
+        // selection reaches past it, a tap makes a new one instead.
+        value={
+          isEditingActiveHighlight(active, selection) && active
+            ? active.color
+            : undefined
+        }
+        onChange={(color) => {
+          void apply(color)
+        }}
+      />
+      <Pressable
+        accessibilityLabel="Copy selected text"
+        accessibilityRole="button"
+        style={styles.copyButton}
+        onPress={() => {
+          Clipboard.setString(selection?.text ?? "")
+          onClose()
+        }}
+      >
+        <CopyIcon />
+      </Pressable>
+      {active && (
         <Pressable
-          accessibilityLabel="Copy selected text"
+          accessibilityLabel="Delete highlight"
           accessibilityRole="button"
-          style={styles.copyButton}
+          style={styles.trashButton}
           onPress={() => {
-            Clipboard.setString(
-              (
-                existingHighlight?.locator ?? locator
-              ).text?.highlight?.toString() ?? "",
-            )
+            void applyHighlightPlan({
+              bookUuid,
+              deletes: [active.id],
+              recolor: null,
+              creates: [],
+            })
+            void epubViewRef.current?.clearTextSelection().catch(() => {})
             onClose()
           }}
         >
-          <CopyIcon />
+          <TrashIcon />
         </Pressable>
-        {existingHighlight && (
-          <Pressable
-            accessibilityLabel="Delete highlight"
-            accessibilityRole="button"
-            style={styles.trashButton}
-            onPress={() => {
-              deleteHighlight({ uuid: existingHighlight.uuid })
-              onClose()
-            }}
-          >
-            <TrashIcon />
-          </Pressable>
-        )}
-      </View>
-      {existingHighlight && (
-        <TouchableOpacity
-          accessibilityLabel="Close selection menu"
-          accessibilityRole="button"
-          style={styles.backdrop}
-          onPress={onClose}
-        />
       )}
-    </>
+    </View>
   )
 }
 
@@ -141,14 +190,6 @@ const styles = StyleSheet.create({
       height: 2,
     },
     shadowColor: "black",
-  },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 2,
   },
   button: {
     width: 24,

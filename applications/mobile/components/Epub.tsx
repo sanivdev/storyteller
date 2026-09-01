@@ -11,7 +11,9 @@ import { useColorTheme } from "@/hooks/useColorTheme"
 import { EPUBView } from "@/modules/readium"
 import {
   type EPUBViewRef,
+  type HighlightSpan,
   type ReadiumLocator,
+  type TextSelection,
 } from "@/modules/readium/src/Readium.types"
 import { bookDoubleTapped, bookLocatorChanged } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
@@ -24,7 +26,6 @@ import { getCustomFontUrl } from "@/store/persistence/fonts"
 import { getIsPlaying } from "@/store/selectors/bookshelfSelectors"
 import { getShouldKeepReaderAwake } from "@/store/selectors/sleepTimerSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
-import { type UUID } from "@/uuid"
 
 import { BackButton } from "./BackButton"
 import { LoadingView } from "./LoadingView"
@@ -48,7 +49,9 @@ export function Epub({ book, format, locator }: Props) {
   const shouldKeepAwake = useAppSelector(getShouldKeepReaderAwake)
 
   const { foreground, background } = useColorTheme()
-  const [activeHighlight, setActiveHighlight] = useState<UUID | null>(null)
+  const [activeHighlight, setActiveHighlight] = useState<HighlightSpan | null>(
+    null,
+  )
 
   const {
     data: bookPreferences,
@@ -78,13 +81,21 @@ export function Epub({ book, format, locator }: Props) {
     bookUuid: book.uuid,
   })
 
+  // An empty list is an instruction, not an absence: the native side wipes every
+  // decoration off the page when it gets one. While the query has yet to answer
+  // there is nothing to say, so the last list it gave stands.
+  const lastKnownHighlights = useRef<NonNullable<typeof highlights>>([])
+  if (highlights) lastKnownHighlights.current = highlights
+  const drawnHighlights = highlights ?? lastKnownHighlights.current
+
   const customFonts = preferences?.customFonts
 
-  const [selection, setSelection] = useState<{
-    x: number
-    y: number
-    locator: ReadiumLocator
-  } | null>(null)
+  // The menu stays where it opened while the reader drags the selection
+  // handles; only the span underneath it changes.
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(
+    null,
+  )
+  const [selection, setSelection] = useState<TextSelection | null>(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
   // The mini player gets out of the way as soon as the reader scrolls down, and
   // only a tap brings it back.
@@ -99,6 +110,54 @@ export function Epub({ book, format, locator }: Props) {
   useEffect(() => {
     void epubViewRef.current?.setNavigationTapsSuppressed(miniPlayerHidden)
   }, [miniPlayerHidden])
+
+  const pendingHighlightScroll = useAppSelector(
+    (state) => state.bookshelf.pendingHighlightScroll,
+  )
+
+  // Navigating to a highlight's locator only brings its part of the book on
+  // screen. The highlight itself is only drawn once its chapter is laid out, so
+  // keep asking for it until it is there.
+  useEffect(() => {
+    if (!pendingHighlightScroll) return
+    if (pendingHighlightScroll.bookUuid !== book.uuid) return
+
+    let cancelled = false
+    let timeout: ReturnType<typeof setTimeout> | null = null
+
+    async function attempt(attemptsLeft: number) {
+      if (cancelled) return
+
+      let scrolled = false
+      try {
+        scrolled =
+          (await epubViewRef.current?.scrollHighlightIntoView(
+            pendingHighlightScroll!.highlightUuid,
+          )) ?? false
+      } catch {
+        // The reader can go away while we are still asking - the book closed, the
+        // view rebuilt - and the call then lands on a view that no longer exists.
+        // Nothing is left to scroll, so let the request go.
+        dispatch(bookshelfSlice.actions.highlightScrollCompleted())
+        return
+      }
+      if (cancelled) return
+
+      if (scrolled || attemptsLeft === 0) {
+        dispatch(bookshelfSlice.actions.highlightScrollCompleted())
+        return
+      }
+
+      timeout = setTimeout(() => void attempt(attemptsLeft - 1), 250)
+    }
+
+    void attempt(20)
+
+    return () => {
+      cancelled = true
+      if (timeout) clearTimeout(timeout)
+    }
+  }, [pendingHighlightScroll, book.uuid, dispatch])
 
   const showingFootnote = useAppSelector(
     (state) => state.bookshelf.footnoteContent !== null,
@@ -140,14 +199,16 @@ export function Epub({ book, format, locator }: Props) {
         <BackButton />
         <Toolbar mode="text" />
       </Group>
-      {selection && (
+      {menuAnchor && (
         <SelectionMenu
           bookUuid={book.uuid}
-          x={selection.x}
-          y={selection.y}
-          locator={selection.locator}
-          existingHighlight={activeHighlight}
+          x={menuAnchor.x}
+          y={menuAnchor.y}
+          selection={selection}
+          activeHighlight={activeHighlight}
+          epubViewRef={epubViewRef}
           onClose={() => {
+            setMenuAnchor(null)
             setSelection(null)
             setActiveHighlight(null)
           }}
@@ -159,7 +220,7 @@ export function Epub({ book, format, locator }: Props) {
           style={{ flex: 1 }}
           bookUuid={book.uuid}
           locator={locator}
-          highlights={highlights ?? []}
+          highlights={drawnHighlights}
           fontScale={preferences?.typography?.scale}
           lineHeight={preferences?.typography?.lineHeight}
           paragraphSpacing={
@@ -172,8 +233,8 @@ export function Epub({ book, format, locator }: Props) {
             defaultPreferences.typography.hyphenation
           }
           paragraphIndent={
-            (preferences?.typography?.paragraphIndent ??
-            defaultPreferences.typography.paragraphIndent)
+            preferences?.typography?.paragraphIndent ??
+            defaultPreferences.typography.paragraphIndent
               ? 1
               : 0
           }
@@ -190,12 +251,23 @@ export function Epub({ book, format, locator }: Props) {
             uri: getCustomFontUrl(font.filename),
           }))}
           onHighlightTap={(event) => {
-            setSelection({
-              x: event.nativeEvent.x,
-              y: event.nativeEvent.y,
-              locator: locator,
+            const { decoration, x, y, start, end, text } = event.nativeEvent
+
+            // Tapping a highlight selects it natively, so the menu opens on a
+            // selection the reader can drag straight away. Without a span - the
+            // highlight is no longer drawn on this chapter - the menu still
+            // opens, on the highlight as a whole.
+            setMenuAnchor({ x, y })
+            setActiveHighlight({
+              id: decoration,
+              start: start ?? 0,
+              end: end ?? 0,
             })
-            setActiveHighlight(event.nativeEvent.decoration)
+            setSelection(
+              start !== undefined && end !== undefined
+                ? { x, y, start, end, text: text ?? "" }
+                : null,
+            )
           }}
           onLocatorChange={(event) => {
             if (isPlaying) {
@@ -223,6 +295,9 @@ export function Epub({ book, format, locator }: Props) {
             setMiniPlayerHidden(true)
           }}
           onDoubleTouch={(event) => {
+            // A double tap asks for the narration to move: that's the reader
+            // coming back to the player, so bring it back with it.
+            setMiniPlayerHidden(false)
             dispatch(
               bookDoubleTapped({
                 bookUuid: book.uuid,
@@ -233,10 +308,21 @@ export function Epub({ book, format, locator }: Props) {
           }}
           onSelection={(event) => {
             if ("cleared" in event.nativeEvent) {
+              setMenuAnchor(null)
               setSelection(null)
-            } else {
-              setSelection(event.nativeEvent)
+              setActiveHighlight(null)
+              return
             }
+
+            const next = event.nativeEvent
+            setSelection(next)
+            setMenuAnchor((previous) => previous ?? { x: next.x, y: next.y })
+            // Selecting inside a highlight edits it. Once one is being edited it
+            // stays the one being edited, even when the handles are dragged past
+            // its edges - that is what moving a highlight looks like.
+            setActiveHighlight(
+              (previous) => previous ?? next.enclosingHighlight ?? null,
+            )
           }}
           onShowFootnote={(event) => {
             dispatch(

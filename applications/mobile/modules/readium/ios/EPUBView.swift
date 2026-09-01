@@ -484,7 +484,10 @@ class EPUBView: ExpoView {
         }
 
         if finalProps.marginTop != oldProps?.marginTop {
+            // Still stamped: the injected script needs to know how much of the
+            // viewport the toolbar covers to place the reading anchor.
             setCssVar("--st-padding-top", "\(finalProps.marginTop)px")
+            applyTopContentInset()
         }
 
         if finalProps.marginBottom != oldProps?.marginBottom {
@@ -649,10 +652,27 @@ class EPUBView: ExpoView {
 
         self.decorateHighlights()
         self.navigator?.observeDecorationInteractions(inGroup: "highlights") { [weak self] event in
-            guard let rect = event.rect else {
+            guard let self, let rect = event.rect else {
                 return
             }
-            self?.onHighlightTap(["decoration": event.decoration.id, "x": rect.midX, "y": rect.minY])
+
+            // Selecting the highlight is what makes it editable: the reader drags
+            // the handles to grow or shrink it, and the menu reads the selection
+            // back when a colour is tapped.
+            Task {
+                let id = event.decoration.id
+                var payload: [String: Any] = ["decoration": id, "x": rect.midX, "y": rect.minY]
+
+                if let json = await self.selectHighlight(id: id),
+                   let data = json.data(using: .utf8),
+                   let span = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    payload["start"] = span["start"]
+                    payload["end"] = span["end"]
+                    payload["text"] = span["text"]
+                }
+
+                self.onHighlightTap(payload)
+            }
         }
         EPUBView.current = self
 
@@ -837,6 +857,169 @@ class EPUBView: ExpoView {
             )
         }
         navigator?.apply(decorations: decorations, in: "highlights")
+        redrawHighlightsIfMissing(decorations)
+    }
+
+    private var highlightsDrawnCheck: Task<Void, Never>?
+
+    /// Highlights applied while the chapter is still settling end up invisible,
+    /// in one of two ways. Either the apply lands before the page can take it -
+    /// the spread is in the navigator's hands but not ready - and nothing is
+    /// drawn at all; or the boxes are drawn but measured against a layout that
+    /// was still moving, which leaves them off the words, usually off the screen
+    /// entirely. Both look the same to the reader: highlights in the list, none
+    /// in the book, until the chapter is loaded again.
+    ///
+    /// So check twice over the seconds that follow, and answer each case: apply
+    /// again for the first - clearing first, since Readium only sends the page
+    /// the *difference* with what it already holds, and re-sending the same list
+    /// is a difference of nothing - and measure again for the second.
+    private func redrawHighlightsIfMissing(_ decorations: [Decoration]) {
+        guard let navigator else { return }
+
+        // The list reaches us twice on a cold start: empty while the query has yet
+        // to answer, then for real. A check already waiting belongs to the older
+        // list, and letting it hold the newer one off would skip the only one that
+        // matters.
+        highlightsDrawnCheck?.cancel()
+        highlightsDrawnCheck = Task {
+            for attempt in 0 ..< 4 {
+                if Task.isCancelled { return }
+                try? await Task.sleep(nanoseconds: attempt == 0 ? 800_000_000 : 2_000_000_000)
+
+                guard let href = navigator.currentLocation?.href else { continue }
+                let expected = decorations.filter { $0.locator.href.isEquivalentTo(href) }.count
+                guard expected > 0 else { return }
+
+                if let drawn = await drawnHighlightCount(), drawn < expected {
+                    navigator.apply(decorations: [], in: "highlights")
+                    navigator.apply(decorations: decorations, in: "highlights")
+                    continue
+                }
+
+                relayoutDecorations()
+            }
+        }
+    }
+
+    /// How many highlights the page has actually drawn - the ones whose text was
+    /// found and measured, not the ones the navigator was handed.
+    private func drawnHighlightCount() async -> Int? {
+        guard let navigator else { return nil }
+
+        let result = await navigator.evaluateJavaScript("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.highlightItems) return -1;
+                return storyteller.highlightItems().length;
+            })();
+        """)
+
+        guard case .success(let value) = result, let count = value as? Int, count >= 0 else {
+            return nil
+        }
+        return count
+    }
+
+    /// Runs a snippet that returns a JSON string, or nil if the document isn't
+    /// ready for it.
+    private func evaluateJSONString(_ script: String) async -> String? {
+        guard let epubNav = navigator else { return nil }
+
+        let result = await epubNav.evaluateJavaScript(script)
+        switch result {
+        case .success(let value):
+            return value as? String
+        case .failure(let error):
+            print(error)
+            return nil
+        }
+    }
+
+    /// The character offsets of the current selection and of every highlight
+    /// drawn on this chapter. Everything that decides how a highlight is merged,
+    /// resized or split is computed from these: two text-quote locators can't be
+    /// compared, spans can.
+    func getHighlightGeometry() async -> String? {
+        await evaluateJSONString("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.highlightSpans) return null;
+                return JSON.stringify({
+                    selection: storyteller.selectionSpan(),
+                    highlights: storyteller.highlightSpans()
+                });
+            })();
+        """)
+    }
+
+    /// Puts the native selection over a highlight and reports its span.
+    func selectHighlight(id: String) async -> String? {
+        await evaluateJSONString("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.selectHighlight) return null;
+                const span = storyteller.selectHighlight(\(javascriptStringLiteral(id)));
+                return span ? JSON.stringify(span) : null;
+            })();
+        """)
+    }
+
+    /// Brings a highlight picked out of the list onto the screen. Returns false
+    /// while the chapter holding it isn't drawn yet, so the caller can wait.
+    func scrollHighlightIntoView(id: String) async -> Bool {
+        guard let epubNav = navigator else { return false }
+
+        let result = await epubNav.evaluateJavaScript("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.scrollHighlightIntoView) return false;
+                return storyteller.scrollHighlightIntoView(\(javascriptStringLiteral(id)));
+            })();
+        """)
+
+        switch result {
+        case .success(let value):
+            return (value as? Bool) ?? false
+        case .failure(let error):
+            print(error)
+            return false
+        }
+    }
+
+    func clearTextSelection() {
+        guard let epubNav = navigator else { return }
+
+        Task {
+            _ = await epubNav.evaluateJavaScript("""
+                (function() {
+                    if (!globalThis.storyteller || !storyteller.clearTextSelection) return false;
+                    storyteller.clearTextSelection();
+                    return true;
+                })();
+            """)
+        }
+    }
+
+    /// Turns a span back into a storable locator, the way Readium builds one for
+    /// a selection: the current location, carrying the quoted text.
+    func buildHighlightLocator(start: Int, end: Int) async -> [String: Any]? {
+        guard let currentLocation = navigator?.currentLocation else { return nil }
+
+        guard let json = await evaluateJSONString("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.locatorTextForSpan) return null;
+                return JSON.stringify(storyteller.locatorTextForSpan(\(start), \(end)));
+            })();
+        """) else { return nil }
+
+        guard let data = json.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let highlight = parsed["highlight"] as? String,
+              !highlight.isEmpty else { return nil }
+
+        let text = Locator.Text(
+            after: parsed["after"] as? String,
+            before: parsed["before"] as? String,
+            highlight: highlight
+        )
+        return currentLocation.copy(text: { $0 = text }).json
     }
 
     func applyReadaloudDecoration(locator: Locator) {
@@ -1141,6 +1324,11 @@ extension EPUBView: WKScriptMessageHandler {
                     self.onDoubleTouch(locator.json)
                 case "storytellerSelectionCleared":
                     onSelection(["cleared": true])
+                case "storytellerSelectionChanged":
+                    guard let json = message.body as? String,
+                          let data = json.data(using: .utf8),
+                          let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                    onSelection(payload)
                 case "storytellerNavPrev":
                     if self.navigationTapsSuppressed {
                         self.onMiddleTouch()
@@ -1168,12 +1356,44 @@ extension EPUBView: WKScriptMessageHandler {
 }
 
 extension EPUBView: EPUBNavigatorDelegate {
+    /// The toolbar floats over the web view, which covers the whole screen, so
+    /// the first lines of a chapter would sit under it. Readium reserves that
+    /// space as a scroll inset in scroll mode - not as document content - so the
+    /// text starts below the toolbar and the scroll simply stops there. Padding
+    /// the document instead would put a stretch of blank *inside* the page, which
+    /// the reader can scroll up into.
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
-        return .zero
+        return UIEdgeInsets(top: CGFloat(props?.marginTop ?? 0), left: 0, bottom: 0, right: 0)
     }
 
+    /// Readium only recomputes the inset when its own settings change, and the
+    /// toolbar is measured after the first spread is built, so push the new value
+    /// onto the spreads that already exist.
+    func applyTopContentInset() {
+        guard let navigator = navigator else { return }
+        let top = CGFloat(props?.marginTop ?? 0)
+        for scrollView in EPUBView.scrollViews(in: navigator.view) {
+            guard scrollView.contentInset.top != top else { continue }
+            let wasAtTop = scrollView.contentOffset.y <= -scrollView.contentInset.top + 1
+            scrollView.contentInset.top = top
+            if wasAtTop {
+                scrollView.contentOffset.y = -top
+            }
+        }
+    }
+
+    static func scrollViews(in view: UIView) -> [UIScrollView] {
+        var found: [UIScrollView] = []
+        if let scrollView = view as? UIScrollView { found.append(scrollView) }
+        for sub in view.subviews { found.append(contentsOf: scrollViews(in: sub)) }
+        return found
+    }
+
+    /// The selection itself is reported from the injected script, on every
+    /// `selectionchange`: the menu has to follow the reader dragging the handles,
+    /// and a selection we set ourselves - tapping a highlight - never asks for a
+    /// menu at all. This stays only to keep the system's own callout hidden.
     func navigator(_ navigator: any SelectableNavigator, shouldShowMenuForSelection selection: Selection) -> Bool {
-        onSelection(["x": selection.frame?.midX as Any, "y": selection.frame?.minY as Any, "locator": selection.locator.json])
         return false
     }
 
@@ -1250,6 +1470,11 @@ extension EPUBView: EPUBNavigatorDelegate {
 
             document.addEventListener('click', (event) => {
                 if (event.target.closest('a')) return;
+                // A tap that lands on a highlight belongs to the highlight: Readium's
+                // own click listener reports the decoration right after this one, and
+                // the menu that opens must not have to fight a page turn or the player
+                // sliding back in behind it.
+                if (storyteller.decorationAtPoint(event.clientX, event.clientY)) return;
                 if (event.clientX <= window.innerWidth * 0.2) {
                     window.webkit.messageHandlers.storytellerNavPrev.postMessage(null);
                 } else if (event.clientX >= window.innerWidth * 0.8) {
@@ -1349,10 +1574,177 @@ extension EPUBView: EPUBNavigatorDelegate {
                 storyteller.lastUserScrollAt = Date.now();
             }, { passive: true });
 
-            document.addEventListener('selectionchange', () => {
-                if (document.getSelection().isCollapsed) {
-                    window.webkit.messageHandlers.storytellerSelectionCleared.postMessage(null);
+            // ---------------------------------------------------------------
+            // Highlights are compared in text offsets, never as locators.
+            //
+            // A stored highlight is a Readium locator: a text quote, matched back
+            // onto the document when it is drawn. Two quotes can't be compared,
+            // so everything that decides whether highlights overlap - merging,
+            // splitting, growing - happens here, in character offsets into
+            // `document.body.textContent`. That is the same space Readium cuts
+            // its own selection locators from, so a span converted back with
+            // `locatorTextForSpan` resolves to exactly the words it came from.
+            // ---------------------------------------------------------------
+
+            storyteller.highlightItems = function highlightItems() {
+                if (!globalThis.readium || !readium.getDecorations) return [];
+                const group = readium.getDecorations('highlights');
+                if (!group || !group.items) return [];
+                return group.items.filter((item) => item && item.range && item.decoration);
+            }
+
+            // Measured with a range rather than walked, so an element boundary -
+            // which is what a selection spanning paragraphs hands us - is counted
+            // the same way as an offset inside a text node.
+            storyteller.textOffsetOfPoint = function textOffsetOfPoint(node, offset) {
+                const range = document.createRange();
+                range.selectNodeContents(document.body);
+                try {
+                    range.setEnd(node, offset);
+                } catch (_) {
+                    return null;
                 }
+                return range.toString().length;
+            }
+
+            storyteller.spanOfRange = function spanOfRange(range) {
+                const start = storyteller.textOffsetOfPoint(range.startContainer, range.startOffset);
+                const end = storyteller.textOffsetOfPoint(range.endContainer, range.endOffset);
+                if (start === null || end === null || end <= start) return null;
+                return { start: start, end: end };
+            }
+
+            storyteller.rangeOfSpan = function rangeOfSpan(start, end) {
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+                const range = document.createRange();
+                let position = 0;
+                let started = false;
+                let node;
+                while ((node = walker.nextNode())) {
+                    const length = node.data.length;
+                    if (!started && position + length >= start) {
+                        range.setStart(node, start - position);
+                        started = true;
+                    }
+                    if (started && position + length >= end) {
+                        range.setEnd(node, end - position);
+                        return range;
+                    }
+                    position += length;
+                }
+                return null;
+            }
+
+            storyteller.selectionSpan = function selectionSpan() {
+                const selection = document.getSelection();
+                if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+                const range = selection.getRangeAt(0);
+                const span = storyteller.spanOfRange(range);
+                if (!span) return null;
+                const rect = range.getBoundingClientRect();
+
+                // Words selected inside a highlight are that highlight being
+                // edited, however the selection was made. Without this, selecting
+                // by hand inside one would offer to lay a second highlight over
+                // the same words.
+                const enclosing = storyteller.highlightSpans().find((highlight) =>
+                    span.start >= highlight.start && span.end <= highlight.end) || null;
+
+                return {
+                    start: span.start,
+                    end: span.end,
+                    text: selection.toString(),
+                    x: rect.left + rect.width / 2,
+                    y: rect.top,
+                    enclosingHighlight: enclosing
+                };
+            }
+
+            storyteller.highlightSpans = function highlightSpans() {
+                return storyteller.highlightItems().map((item) => {
+                    const span = storyteller.spanOfRange(item.range);
+                    if (!span) return null;
+                    return { id: item.decoration.id, start: span.start, end: span.end };
+                }).filter(Boolean);
+            }
+
+            // Puts the native selection over a highlight, so tapping it hands the
+            // reader the same handles they would get by selecting the words
+            // themselves - dragging them is how a highlight is resized.
+            storyteller.selectHighlight = function selectHighlight(id) {
+                const item = storyteller.highlightItems().find((candidate) => candidate.decoration.id === id);
+                if (!item) return null;
+                const selection = document.getSelection();
+                if (!selection) return null;
+                selection.removeAllRanges();
+                selection.addRange(item.range.cloneRange());
+                return storyteller.selectionSpan();
+            }
+
+            // Sends the reader to a highlight picked out of the list. A Range
+            // measures like an element - both answer getClientRects - so it settles
+            // at the same height as a sentence being narrated, rather than at the
+            // top edge under the toolbar, where Readium's own scroll leaves it.
+            storyteller.scrollHighlightIntoView = function scrollHighlightIntoView(id) {
+                const item = storyteller.highlightItems().find((candidate) => candidate.decoration.id === id);
+                if (!item) return false;
+
+                storyteller.scrollElementIntoView(item.range, false);
+                return true;
+            }
+
+            storyteller.clearTextSelection = function clearTextSelection() {
+                const selection = document.getSelection();
+                if (selection) selection.removeAllRanges();
+            }
+
+            storyteller.decorationAtPoint = function decorationAtPoint(x, y) {
+                for (const item of storyteller.highlightItems()) {
+                    for (const rect of item.range.getClientRects()) {
+                        if (x >= rect.left - 2 && x <= rect.right + 2 &&
+                            y >= rect.top - 2 && y <= rect.bottom + 2) {
+                            return item;
+                        }
+                    }
+                }
+                return null;
+            }
+
+            // The context a locator carries, cut the way Readium cuts it for a
+            // selection (200 characters, trimmed to whole words). Anything else
+            // and the quote could resolve onto a different occurrence.
+            storyteller.locatorTextForSpan = function locatorTextForSpan(start, end) {
+                const text = document.body.textContent;
+                let before = text.slice(Math.max(0, start - 200), start);
+                const wordStart = before.search(/\\P{L}\\p{L}/gu);
+                if (wordStart !== -1) before = before.slice(wordStart + 1);
+                let after = text.slice(end, Math.min(text.length, end + 200));
+                const wordEnd = Array.from(after.matchAll(/\\p{L}\\P{L}/gu)).pop();
+                if (wordEnd !== undefined && wordEnd.index > 1) after = after.slice(0, wordEnd.index + 1);
+                return { highlight: text.slice(start, end), before: before, after: after };
+            }
+
+            // Reported after the dust settles, never per event: selecting a
+            // highlight to edit it drops the old selection and installs the new one
+            // in the same breath, and the empty moment in between would otherwise
+            // read as the reader dismissing the menu they just opened.
+            //
+            // The menu follows the selection as the handles are dragged, because
+            // what tapping a colour does to a highlight depends on where they are
+            // when it is tapped.
+            document.addEventListener('selectionchange', () => {
+                clearTimeout(storyteller.selectionChangeTimeout);
+
+                storyteller.selectionChangeTimeout = setTimeout(() => {
+                    const span = storyteller.selectionSpan();
+
+                    if (!span) {
+                        window.webkit.messageHandlers.storytellerSelectionCleared.postMessage(null);
+                        return;
+                    }
+
+                    window.webkit.messageHandlers.storytellerSelectionChanged.postMessage(JSON.stringify(span));
+                }, 100);
             });
 
             storyteller.isEntirelyOnScreen = function isEntirelyOnScreen(element) {
@@ -1680,7 +2072,6 @@ extension EPUBView: EPUBNavigatorDelegate {
 
             // Vertical spacing is the one thing the first block genuinely is: the
             // top of the chapter.
-            document.body.firstElementChild.style.paddingTop = "var(--st-padding-top)";
             document.body.firstElementChild.style.paddingBottom = "var(--st-padding-bottom)";
 
             if (!document.getElementById('storyteller-side-margins')) {
@@ -1974,6 +2365,62 @@ extension EPUBView: EPUBNavigatorDelegate {
                 .observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
             setTimeout(storyteller.updateEndOfChapterSpacer, 300);
             setTimeout(storyteller.updateEndOfChapterSpacer, 1500);
+
+            // Everything below is a repair for highlights that arrive before the
+            // page can draw them. It goes last, and inside a guard, so that a
+            // mistake in it can never take the reading experience down with it.
+            try {
+                // Readium draws nothing for a decoration whose style it hasn't been
+                // taught yet: `registerDecorationTemplates` fills that registry, and
+                // a decoration that lands first is kept - range and all, so it can
+                // still be tapped and scrolled to - but no box is ever painted for
+                // it. On a cold start our highlights routinely win that race, and
+                // the reader sees them in the list and nowhere in the book.
+                //
+                // Templates are registered once per chapter, right before Readium
+                // hands the page its own decorations, so redrawing at that moment
+                // catches every highlight that got there early.
+                storyteller.redrawDecorationsWithTemplates = function redrawDecorationsWithTemplates() {
+                    if (!globalThis.readium || typeof readium.registerDecorationTemplates !== 'function') return false;
+                    if (readium.registerDecorationTemplates.storytellerRedrawWrapped) return true;
+
+                    const original = readium.registerDecorationTemplates;
+                    const wrapped = function(...args) {
+                        const result = original.apply(this, args);
+                        requestAnimationFrame(() => storyteller.relayoutDecorations());
+                        return result;
+                    };
+                    wrapped.storytellerRedrawWrapped = true;
+                    readium.registerDecorationTemplates = wrapped;
+                    return true;
+                }
+
+                // Kept as a named function rather than an expression called on the
+                // spot: an assignment followed by a parenthesis reads as a call,
+                // and the whole script dies on the TypeError.
+                storyteller.armDecorationRedraw = function armDecorationRedraw(attempt) {
+                    if (storyteller.redrawDecorationsWithTemplates()) return;
+                    if (attempt > 50) return;
+                    setTimeout(() => storyteller.armDecorationRedraw(attempt + 1), 100);
+                }
+
+                storyteller.armDecorationRedraw(0);
+
+                // Readium attaches the box it builds for a highlight inside a
+                // `requestAnimationFrame`. On a cold start that frame never comes -
+                // the web view isn't drawing yet - so the boxes are built, complete,
+                // and never put on the page. Everything else about them works, which
+                // is why such a highlight can still be tapped and scrolled to while
+                // being nowhere to be seen. Laying out again reschedules the attach,
+                // and by then the view is live.
+                window.addEventListener('load', () => {
+                    requestAnimationFrame(() => storyteller.relayoutDecorations());
+                });
+                setTimeout(() => storyteller.relayoutDecorations(), 1200);
+
+            } catch (error) {
+                storyteller.decorationRedrawError = String(error);
+            }
         """
 
         userContentController.addUserScript(WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -1983,6 +2430,7 @@ extension EPUBView: EPUBNavigatorDelegate {
         userContentController.add(self, name: "storytellerMiddleTouch")
         userContentController.add(self, name: "storytellerScroll")
         userContentController.add(self, name: "storytellerSelectionCleared")
+        userContentController.add(self, name: "storytellerSelectionChanged")
         userContentController.add(self, name: "storytellerInitialLocatorReady")
 
         applyReadingStyleVars()
