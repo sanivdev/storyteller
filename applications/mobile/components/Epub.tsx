@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { TouchableOpacity, View } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
+import { defaultPreferences } from "@/database/preferencesTypes"
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { EPUBView } from "@/modules/readium"
 import {
@@ -161,7 +162,21 @@ export function Epub({ book, format, locator }: Props) {
           highlights={highlights ?? []}
           fontScale={preferences?.typography?.scale}
           lineHeight={preferences?.typography?.lineHeight}
+          paragraphSpacing={
+            preferences?.typography?.paragraphSpacing ??
+            defaultPreferences.typography.paragraphSpacing
+          }
           textAlign={preferences?.typography?.alignment}
+          hyphenation={
+            preferences?.typography?.hyphenation ??
+            defaultPreferences.typography.hyphenation
+          }
+          paragraphIndent={
+            (preferences?.typography?.paragraphIndent ??
+            defaultPreferences.typography.paragraphIndent)
+              ? 1
+              : 0
+          }
           fontFamily={preferences?.typography?.fontFamily}
           marginLeft={preferences?.layout.marginLeft}
           marginRight={preferences?.layout.marginRight}

@@ -248,7 +248,10 @@ export type EPUBViewProps = {
   colorTheme: { foreground: string; background: string }
   fontScale?: number | undefined
   lineHeight?: number | undefined
+  paragraphSpacing?: number | undefined
   textAlign?: "justify" | "left" | undefined
+  hyphenation?: boolean | undefined
+  paragraphIndent?: number | undefined
   fontFamily?: string | undefined
   readaloudColor?: string | undefined
   readaloudDecoratorStyle?: ReadaloudDecoratorStyle | undefined

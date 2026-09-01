@@ -34,7 +34,10 @@ export const defaultPreferences: Preferences = {
   typography: {
     scale: 1.0,
     lineHeight: 1.4,
+    paragraphSpacing: 0.5,
     alignment: "justify",
+    hyphenation: true,
+    paragraphIndent: true,
     fontFamily: "Literata",
   },
   layout: {
@@ -73,7 +76,10 @@ export type ColorTheme = {
 type TypographyPreferences = {
   scale: number
   lineHeight: number
+  paragraphSpacing: number
   alignment: "left" | "justify"
+  hyphenation: boolean
+  paragraphIndent: boolean
   fontFamily: string
 }
 

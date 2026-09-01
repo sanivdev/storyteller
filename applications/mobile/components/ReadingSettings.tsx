@@ -26,6 +26,7 @@ import { ButtonGroup, ButtonGroupButton } from "./ui/ButtonGroup"
 import { Button } from "./ui/button"
 import { Select, SelectItem, SelectTrigger, SelectValue } from "./ui/select"
 import { Slider } from "./ui/slider"
+import { Switch } from "./ui/switch"
 import { Text } from "./ui/text"
 import { colors } from "./ui/tokens/colors"
 import { fontSizes } from "./ui/tokens/fontSizes"
@@ -76,15 +77,33 @@ export function ReadingSettings({ bookUuid }: Props) {
     [preferences?.typography],
   )
 
+  const updateTypography = (
+    changes: Partial<(typeof defaultPreferences)["typography"]>,
+  ) => {
+    if (!preferences) return
+    const value = { ...preferences.typography, ...changes }
+    if (bookUuid) {
+      updateBookPreference({ bookUuid, name: "typography", value })
+    } else {
+      updateGlobalPreference({ name: "typography", value })
+    }
+  }
+
   if (!preferences) return <LoadingView />
 
   const readaloudDecoratorStyle =
     preferences.readaloudDecoratorStyle ??
     defaultPreferences.readaloudDecoratorStyle
 
+  const paragraphSpacing =
+    preferences.typography.paragraphSpacing ??
+    defaultPreferences.typography.paragraphSpacing
+
   return (
-    <View className="mt-8">
-      <Text variant="h2">Appearance</Text>
+    <View>
+      <Text variant="h2" className="border-b-0 pb-0">
+        Appearance
+      </Text>
       <View className="my-3 w-full flex-row items-center justify-between">
         <Text maxFontSizeMultiplier={1} className="text-lg">
           Dark mode
@@ -229,7 +248,7 @@ export function ReadingSettings({ bookUuid }: Props) {
           </View>
         )}
       </View>
-      <Text variant="h2" className="mt-4">
+      <Text variant="h2" className="mt-4 border-b-0 pb-0">
         Margins
       </Text>
       <View className="my-3 w-full gap-2">
@@ -300,7 +319,9 @@ export function ReadingSettings({ bookUuid }: Props) {
       </View>
 
       <View>
-        <Text variant="h2">Typography{!bookUuid && " defaults"}</Text>
+        <Text variant="h2" className="border-b-0 pb-0">
+          Typography{!bookUuid && " defaults"}
+        </Text>
         {bookUuid ? (
           <View style={styles.typographyControls}>
             <Button
@@ -439,16 +460,27 @@ export function ReadingSettings({ bookUuid }: Props) {
           }}
         />
       </View>
-      <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1} className="text-lg">
-          Text alignment
-        </Text>
-        <ButtonGroup
-          value={preferences.typography.alignment}
-          onChange={(value: "justify" | "left") => {
+      <View className="my-3 w-full gap-2">
+        <View className="w-full flex-row items-center justify-between gap-4">
+          <Text maxFontSizeMultiplier={1} className="text-lg">
+            Paragraph spacing
+          </Text>
+          <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
+            {formatNumber(paragraphSpacing, 2)}rem
+          </Text>
+        </View>
+        <Slider
+          accessibilityLabel="Paragraph spacing"
+          className="w-full"
+          start={0}
+          stop={2.0}
+          step={0.05}
+          value={paragraphSpacing}
+          onValueChange={(value) => {
             const update = {
               ...preferences.typography,
-              alignment: value,
+              // Rounding to hundredths to account for floating point errors
+              paragraphSpacing: Math.round(value * 100) / 100,
             }
             if (bookUuid) {
               updateBookPreference({
@@ -460,20 +492,49 @@ export function ReadingSettings({ bookUuid }: Props) {
               updateGlobalPreference({ name: "typography", value: update })
             }
           }}
-        >
-          <ButtonGroupButton
-            accessibilityLabel="Justify text alignment"
-            value="justify"
-          >
-            <Text maxFontSizeMultiplier={1}>Justify</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton
-            accessibilityLabel="Use left text alignment"
-            value="left"
-          >
-            <Text maxFontSizeMultiplier={1}>Left</Text>
-          </ButtonGroupButton>
-        </ButtonGroup>
+        />
+      </View>
+      <View style={styles.field}>
+        <Text maxFontSizeMultiplier={1} className="text-lg">
+          Justified
+        </Text>
+        <Switch
+          accessibilityLabel="Justify text"
+          checked={preferences.typography.alignment === "justify"}
+          onCheckedChange={(checked) => {
+            updateTypography({ alignment: checked ? "justify" : "left" })
+          }}
+        />
+      </View>
+      <View style={styles.field}>
+        <Text maxFontSizeMultiplier={1} className="text-lg">
+          Hyphenation
+        </Text>
+        <Switch
+          accessibilityLabel="Hyphenate words at the end of a line"
+          checked={
+            preferences.typography.hyphenation ??
+            defaultPreferences.typography.hyphenation
+          }
+          onCheckedChange={(checked) => {
+            updateTypography({ hyphenation: checked })
+          }}
+        />
+      </View>
+      <View style={styles.field}>
+        <Text maxFontSizeMultiplier={1} className="text-lg">
+          Paragraph indent
+        </Text>
+        <Switch
+          accessibilityLabel="Indent the first line of each paragraph"
+          checked={
+            preferences.typography.paragraphIndent ??
+            defaultPreferences.typography.paragraphIndent
+          }
+          onCheckedChange={(checked) => {
+            updateTypography({ paragraphIndent: checked })
+          }}
+        />
       </View>
       <View style={styles.field}>
         <Text maxFontSizeMultiplier={1.25} className="text-lg">

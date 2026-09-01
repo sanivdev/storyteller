@@ -35,6 +35,8 @@ struct Props {
     var paragraphSpacing: Double?
     var fontSize: Double?
     var textAlign: TextAlignment?
+    var hyphenation: Bool?
+    var paragraphIndent: Double?
     var marginLeft: Int?
     var marginRight: Int?
     var marginTop: Int?
@@ -57,6 +59,8 @@ struct FinalizedProps {
     var paragraphSpacing: Double
     var fontSize: Double
     var textAlign: TextAlignment
+    var hyphenation: Bool
+    var paragraphIndent: Double
     var marginLeft: Int
     var marginRight: Int
     var marginTop: Int
@@ -248,7 +252,7 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
         }
 
         Task {
-            await view.scrollFragmentIntoView(locator: locator)
+            await view.scrollFragmentIntoView(locator: locator, respectUserScroll: true)
         }
     }
 
@@ -429,6 +433,8 @@ class EPUBView: ExpoView {
             paragraphSpacing: pendingProps.paragraphSpacing ?? oldProps?.paragraphSpacing ?? 0.5,
             fontSize: pendingProps.fontSize ?? oldProps?.fontSize ?? 1.0,
             textAlign: pendingProps.textAlign ?? oldProps?.textAlign ?? TextAlignment.justify,
+            hyphenation: pendingProps.hyphenation ?? oldProps?.hyphenation ?? true,
+            paragraphIndent: pendingProps.paragraphIndent ?? oldProps?.paragraphIndent ?? 1.0,
             marginLeft: pendingProps.marginLeft ?? oldProps?.marginLeft ?? 0,
             marginRight: pendingProps.marginRight ?? oldProps?.marginRight ?? 0,
             marginTop: pendingProps.marginTop ?? oldProps?.marginTop ?? 0,
@@ -485,6 +491,28 @@ class EPUBView: ExpoView {
             setCssVar("--st-padding-bottom", "\(finalProps.marginBottom)px")
         }
 
+        if finalProps.paragraphSpacing != oldProps?.paragraphSpacing {
+            setCssVar("--st-para-spacing", "\(finalProps.paragraphSpacing)rem")
+            relayoutDecorations()
+        }
+
+        // Alignment, hyphenation and indent all reflow the text, so the
+        // decoration boxes drawn over it have to be measured again.
+        if finalProps.textAlign != oldProps?.textAlign {
+            setCssVar("--st-text-align", cssTextAlign(finalProps.textAlign))
+            relayoutDecorations()
+        }
+
+        if finalProps.hyphenation != oldProps?.hyphenation {
+            setCssVar("--st-hyphens", cssHyphens(finalProps.hyphenation))
+            relayoutDecorations()
+        }
+
+        if finalProps.paragraphIndent != oldProps?.paragraphIndent {
+            setCssVar("--st-para-indent", "\(finalProps.paragraphIndent)rem")
+            relayoutDecorations()
+        }
+
         if props!.isPlaying, let locator = finalProps.locator {
             applyReadaloudDecoration(locator: locator)
 
@@ -498,8 +526,7 @@ class EPUBView: ExpoView {
                 oldFragment: oldFragment
             )
         } else {
-            clearReadaloudDecoration()
-        }
+            clearReadaloudDecoration()        }
 
         if props!.highlights != oldProps?.highlights {
             decorateHighlights()
@@ -511,6 +538,27 @@ class EPUBView: ExpoView {
             didNavigateToLocator: shouldNavigateToLocator
         )
         layoutBehavior.submitReadingPreferences(on: self, change: layoutChange)
+        refreshEndOfChapterSpacer()
+    }
+
+    /// Re-measures the empty space kept below the last lines of a chapter. Layout
+    /// mode, margins and font size all change whether it's needed, and those are
+    /// applied to the live document without reloading the injected script.
+    func refreshEndOfChapterSpacer() {
+        guard let epubNav = navigator else { return }
+
+        Task {
+            // Preference changes (font size, margins, layout mode) reflow the
+            // document a moment after they're submitted.
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            await epubNav.evaluateJavaScript("""
+                (function() {
+                    if (!globalThis.storyteller || !storyteller.updateEndOfChapterSpacer) return false;
+                    storyteller.updateEndOfChapterSpacer();
+                    return true;
+                })();
+            """)
+        }
     }
 
     // the fuck is this?
@@ -618,6 +666,30 @@ class EPUBView: ExpoView {
         }
     }
 
+    /// Pushes the reading style variables to the document on screen. A spread
+    /// view built before the reader changed a setting still carries the value it
+    /// was stamped with, so the ones we navigate to are refreshed too.
+    func applyReadingStyleVars() {
+        setCssVar("--st-padding-left", "\(props!.marginLeft)px")
+        setCssVar("--st-padding-right", "\(props!.marginRight)px")
+        setCssVar("--st-padding-top", "\(props!.marginTop)px")
+        setCssVar("--st-padding-bottom", "\(props!.marginBottom)px")
+        setCssVar("--st-para-spacing", "\(props!.paragraphSpacing)rem")
+        setCssVar("--st-text-align", cssTextAlign(props!.textAlign))
+        setCssVar("--st-hyphens", cssHyphens(props!.hyphenation))
+        setCssVar("--st-para-indent", "\(props!.paragraphIndent)rem")
+    }
+
+    /// ReadiumCSS only forces the user's alignment onto `body`, `p` and `li`, so
+    /// we push the value ourselves and widen the selector below.
+    func cssTextAlign(_ textAlign: TextAlignment) -> String {
+        textAlign == .justify ? "justify" : "left"
+    }
+
+    func cssHyphens(_ hyphenation: Bool) -> String {
+        hyphenation ? "auto" : "none"
+    }
+
     func setCssVar(_ name: String, _ value: String) {
         guard let epubNav = navigator else {
             return
@@ -625,7 +697,7 @@ class EPUBView: ExpoView {
         Task {
             await epubNav.evaluateJavaScript("""
                 (function() {
-                    document.body.style.setProperty('\(name)', '\(value)')
+                    document.documentElement.style.setProperty('\(name)', '\(value)')
                 })();
             """)
         }
@@ -730,6 +802,25 @@ class EPUBView: ExpoView {
         }
     }
 
+    /// Re-measures the highlight boxes drawn over the text. They're positioned
+    /// once, when they're applied, so anything that reflows the document
+    /// underneath them - paragraph spacing especially - leaves them behind.
+    func relayoutDecorations() {
+        guard let epubNav = navigator else { return }
+
+        Task {
+            // The CSS variable lands on the document a moment after it's set.
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            await epubNav.evaluateJavaScript("""
+                (function() {
+                    if (!globalThis.storyteller || !storyteller.relayoutDecorations) return false;
+                    storyteller.relayoutDecorations();
+                    return true;
+                })();
+            """)
+        }
+    }
+
     func decorateHighlights() {
         let decorations = props!.highlights.map { highlight in
             let style = Decoration.Style.highlight(tint: highlight.color, isActive: true)
@@ -764,7 +855,10 @@ class EPUBView: ExpoView {
         navigator?.apply(decorations: [], in: "overlay")
     }
 
-    func scrollFragmentIntoView(locator: Locator) async {
+    /// - Parameter respectUserScroll: when true, the scroll is skipped if the
+    ///   reader has scrolled in the last few seconds, so following the narration
+    ///   doesn't fight their own scrolling.
+    func scrollFragmentIntoView(locator: Locator, respectUserScroll: Bool = false) async {
         guard let id = locator.locations.fragments.first else {
             return
         }
@@ -778,7 +872,7 @@ class EPUBView: ExpoView {
             (function() {
                 if (!globalThis.storyteller || !storyteller.scrollElementIntoView) return false;
                 const element = document.getElementById(\(idJson));
-                return storyteller.scrollElementIntoView(element);
+                return storyteller.scrollElementIntoView(element, \(respectUserScroll));
             })();
         """)
     }
@@ -1074,6 +1168,12 @@ extension EPUBView: EPUBNavigatorDelegate {
                 if (storyteller.doubleClickTimeout) {
                     clearTimeout(storyteller.doubleClickTimeout);
                     storyteller.doubleClickTimeout = null;
+                    // The cooldown is there to keep the narration from fighting a
+                    // reader who is scrolling. A double tap is that same reader
+                    // asking to be taken somewhere, so it ends the cooldown -
+                    // otherwise a tap right after scrolling does nothing at all,
+                    // and the sentence stays wherever it was on screen.
+                    storyteller.lastUserScrollAt = 0;
                     window.webkit.messageHandlers.storytellerDoubleClick.postMessage(event.currentTarget.id);
                     return
                 }
@@ -1117,6 +1217,16 @@ extension EPUBView: EPUBNavigatorDelegate {
             storyteller.scrollDirection = null;
             storyteller.lastScrollEmit = 0;
             storyteller.suppressScrollUntil = 0;
+            storyteller.lastUserScrollAt = 0;
+            // How long the narration stops recentering the text after the reader
+            // scrolls, so their scroll isn't fought over.
+            storyteller.userScrollCooldown = 8000;
+
+            // Text held under a selection: the reader is looking a word up, copying
+            // a line or placing a highlight. Scrolling the page out from under the
+            // selection handles is the same fight as scrolling under their thumb,
+            // so the recentering waits for as long as the selection stands.
+            storyteller.hasSelection = false;
 
             // Scrolls we start ourselves (following the narration, jumping to a
             // double tapped sentence) aren't the reader dragging the page, so they
@@ -1140,6 +1250,10 @@ extension EPUBView: EPUBNavigatorDelegate {
                 }
 
                 const delta = y - storyteller.lastScrollY;
+                // Anything the reader moves, however slight, pauses the recentering.
+                if (Math.abs(delta) >= 1) {
+                    storyteller.lastUserScrollAt = Date.now();
+                }
                 if (Math.abs(delta) < 8) return;
 
                 storyteller.lastScrollY = y;
@@ -1157,8 +1271,24 @@ extension EPUBView: EPUBNavigatorDelegate {
 
             window.addEventListener('scroll', storyteller.handleScroll, { passive: true });
 
+            // A drag counts as scrolling from the first move, before the scroll
+            // events (and their momentum tail) arrive.
+            document.addEventListener('touchmove', () => {
+                storyteller.lastUserScrollAt = Date.now();
+            }, { passive: true });
+
             document.addEventListener('selectionchange', () => {
-                if (document.getSelection().isCollapsed) {
+                const collapsed = document.getSelection().isCollapsed;
+
+                // Letting go of a selection restarts the cooldown rather than
+                // handing the page straight back to the narration: the reader has
+                // just dismissed a menu, and a jump right then reads as a glitch.
+                if (storyteller.hasSelection && collapsed) {
+                    storyteller.lastUserScrollAt = Date.now();
+                }
+                storyteller.hasSelection = !collapsed;
+
+                if (collapsed) {
                     window.webkit.messageHandlers.storytellerSelectionCleared.postMessage(null);
                 }
             });
@@ -1237,20 +1367,43 @@ extension EPUBView: EPUBNavigatorDelegate {
 
             storyteller.notifyInitialLocatorReady(\(initialLocatorHref));
 
-            storyteller.scrollElementIntoView = function scrollElementIntoView(element) {
-                if (!element) return false;
+            storyteller.isUserScrolling = function isUserScrolling() {
+                if (storyteller.hasSelection) return true;
+                return Date.now() - storyteller.lastUserScrollAt < storyteller.userScrollCooldown;
+            }
+
+            // Where a fragment being read settles vertically, as a share of the
+            // viewport. The end-of-chapter spacer is sized from it too, so the last
+            // sentences can reach the same place as every other one.
+            storyteller.readingAnchorRatio = 0.35;
+
+            // Where an element sits vertically, as the middle of everything it
+            // covers. The end-of-chapter spacer is sized from the same measure, so
+            // the last sentence lands in exactly the same place whether it's the
+            // scroll hitting its end or a double tap bringing it there.
+            storyteller.elementCenter = function elementCenter(element) {
+                if (!element) return null;
 
                 const rects = Array.from(element.getClientRects())
                     .filter((rect) => rect.width > 0 && rect.height > 0);
-                if (rects.length === 0) return false;
+                if (rects.length === 0) return null;
 
                 const top = Math.min(...rects.map((rect) => rect.top));
                 const bottom = Math.max(...rects.map((rect) => rect.bottom));
+                return top + ((bottom - top) / 2);
+            }
+
+            storyteller.scrollElementIntoView = function scrollElementIntoView(element, respectUserScroll) {
+                if (!element) return false;
+                if (respectUserScroll && storyteller.isUserScrolling()) return false;
+
+                const elementCenter = storyteller.elementCenter(element);
+                if (elementCenter === null) return false;
+
                 const viewportHeight = window.innerHeight;
                 // Anchor the fragment above the middle of the screen, so the
                 // reader can see what comes next while listening.
-                const anchor = viewportHeight * 0.35;
-                const elementCenter = top + ((bottom - top) / 2);
+                const anchor = viewportHeight * storyteller.readingAnchorRatio;
                 const deadZone = Math.min(36, Math.max(16, viewportHeight * 0.04));
                 const delta = elementCenter - anchor;
 
@@ -1259,6 +1412,7 @@ extension EPUBView: EPUBNavigatorDelegate {
                 const scroller = document.scrollingElement || document.documentElement;
                 const maxScrollTop = Math.max(0, scroller.scrollHeight - viewportHeight);
                 const targetScrollTop = Math.min(maxScrollTop, Math.max(0, scroller.scrollTop + delta));
+
                 if (Math.abs(targetScrollTop - scroller.scrollTop) < 1) return false;
 
                 storyteller.beginProgrammaticScroll();
@@ -1337,10 +1491,254 @@ extension EPUBView: EPUBNavigatorDelegate {
                 return { crossesPage: overflowsRight, proportionOnCurrentPage: proportion };
             }
 
-            document.body.firstElementChild.style.paddingLeft = "var(--st-padding-left)";
-            document.body.firstElementChild.style.paddingRight = "var(--st-padding-right)";
+            // Every chapter is a fresh document. `setCssVar` can only reach the web
+            // view that's on screen, so a spread view built for another chapter -
+            // Readium builds the neighbours ahead of time - would come up with none
+            // of these variables set, and every `var()` below it would be invalid:
+            // no margins, no paragraph spacing, and no way to get them back without
+            // touching the setting again. Stamp them from here, where the values
+            // are read fresh for each spread view.
+            storyteller.applyReadingStyle = function applyReadingStyle(style) {
+                for (const [name, value] of Object.entries(style)) {
+                    document.documentElement.style.setProperty(name, value);
+                }
+            }
+
+            storyteller.applyReadingStyle({
+                '--st-padding-left': '\(props!.marginLeft)px',
+                '--st-padding-right': '\(props!.marginRight)px',
+                '--st-padding-top': '\(props!.marginTop)px',
+                '--st-padding-bottom': '\(props!.marginBottom)px',
+                '--st-para-spacing': '\(props!.paragraphSpacing)rem',
+                '--st-text-align': '\(cssTextAlign(props!.textAlign))',
+                '--st-hyphens': '\(cssHyphens(props!.hyphenation))',
+                '--st-para-indent': '\(props!.paragraphIndent)rem'
+            });
+
+            // ---------------------------------------------------------------
+            // Selectors. Read this before adding a rule.
+            //
+            // Every reading setting that has ever broken in this file broke the
+            // same way: the rule named a tag, and a book used a different one.
+            // ReadiumCSS styles `p`, `li` and `body`, so alignment, indent and
+            // paragraph spacing all did nothing on the many EPUBs - Calibre
+            // conversions especially - that build paragraphs out of `<div>`.
+            // The side margins went on `body.firstElementChild`, which is the
+            // whole chapter only when the book wraps its content in a container;
+            // where it does not, the setting indented the first paragraph and
+            // left the rest of the chapter alone.
+            //
+            // So: never name a tag in a new rule. Compose it from the selectors
+            // below, which describe blocks by their shape and role. If a new one
+            // is needed, define it here beside them rather than inline, so the
+            // exclusions below can never drift apart from it.
+            // ---------------------------------------------------------------
+
+            // Readium draws its decorations - highlights, underlines, the
+            // read-aloud marker - as absolutely positioned bare `<div>`s among
+            // the book's own content, which makes them indistinguishable from
+            // paragraphs by shape alone. Give one a margin and every box slides
+            // off the words it marks. Nothing we style may ever touch them.
+            storyteller.notDecoration =
+                ':not([data-writing-mode])' +
+                ':not([id^="r2-decoration"])' +
+                ':not([class*="readium-highlight"])' +
+                ':not([class*="readium-underline"])';
+
+            // Not ours either: the spacer that lets the last lines of a chapter
+            // rise off the bottom of the screen.
+            storyteller.notOurs = ':not(#storyteller-end-spacer)' + storyteller.notDecoration;
+
+            // A paragraph is any block that holds text and no other block - the
+            // shape, not the tag. Hung off `storyteller` because the reading
+            // settings preview reuses it: it has to pick out the same blocks these
+            // rules treat as paragraphs, or it would show the reader text styled
+            // by rules that never applied to it.
+            storyteller.paragraphSelector =
+                'p, blockquote, div' + storyteller.notOurs +
+                ':not(:has(p, div, blockquote, ul, ol, dl, table, section, article, figure, h1, h2, h3, h4, h5, h6))';
+
+            // Whatever the book hangs directly off `body`: one wrapper in some
+            // books, every paragraph in others. Anything that lays out the page as
+            // a whole - the side margins - belongs here rather than on a guess
+            // about which of the two shapes this book uses.
+            storyteller.topLevelBlockSelector =
+                'body > *' + storyteller.notOurs + ':not(style):not(script)';
+
+            // Vertical spacing is the one thing the first block genuinely is: the
+            // top of the chapter.
             document.body.firstElementChild.style.paddingTop = "var(--st-padding-top)";
             document.body.firstElementChild.style.paddingBottom = "var(--st-padding-bottom)";
+
+            if (!document.getElementById('storyteller-side-margins')) {
+                const sideMarginStyle = document.createElement('style');
+                sideMarginStyle.id = 'storyteller-side-margins';
+                sideMarginStyle.textContent =
+                    storyteller.topLevelBlockSelector + ' {' +
+                    '  margin-left: var(--st-padding-left) !important;' +
+                    '  margin-right: var(--st-padding-right) !important;' +
+                    '}';
+                document.head.appendChild(sideMarginStyle);
+            }
+
+            if (!document.getElementById('storyteller-para-spacing')) {
+                const paraSpacingStyle = document.createElement('style');
+                paraSpacingStyle.id = 'storyteller-para-spacing';
+                const paragraphSelector = storyteller.paragraphSelector;
+
+                // Hyphenation left to itself breaks words that are too short to be
+                // worth breaking, strands two letters on a line, and stacks hyphens
+                // into a visible ladder down the right edge. These three limits are
+                // the printer's conventions for avoiding that, and they are not worth
+                // exposing as settings - nobody wants a "minimum letters before the
+                // hyphen" slider. `-webkit-` names cover WebKit's older syntax.
+                paraSpacingStyle.textContent =
+                    'html, body {' +
+                    '  -webkit-hyphens: var(--st-hyphens) !important;' +
+                    '  hyphens: var(--st-hyphens) !important;' +
+                    '}' +
+                    'html, body, ' + paragraphSelector + ', li {' +
+                    '  -webkit-hyphenate-limit-before: 3;' +
+                    '  -webkit-hyphenate-limit-after: 3;' +
+                    '  -webkit-hyphenate-limit-lines: 2;' +
+                    '  hyphenate-limit-chars: 6 3 3;' +
+                    '  hyphenate-limit-lines: 2;' +
+                    '  hyphenate-limit-zone: 8%;' +
+                    '}' +
+                    paragraphSelector + ' {' +
+                    '  margin-top: var(--st-para-spacing) !important;' +
+                    '  margin-bottom: var(--st-para-spacing) !important;' +
+                    '  text-align: var(--st-text-align) !important;' +
+                    '  text-indent: var(--st-para-indent) !important;' +
+                    '  -webkit-hyphens: var(--st-hyphens) !important;' +
+                    '  hyphens: var(--st-hyphens) !important;' +
+                    '}' +
+                    // text-indent inherits, so an inline-block inside a paragraph
+                    // would start indented too. Same reset ReadiumCSS applies.
+                    paragraphSelector + ' *, ' + paragraphSelector + ':first-letter {' +
+                    '  text-indent: 0 !important;' +
+                    '}';
+                document.head.appendChild(paraSpacingStyle);
+            }
+
+            storyteller.relayoutDecorations = function relayoutDecorations() {
+                if (!globalThis.readium || !readium.getDecorations) return;
+                for (const group of ['overlay', 'highlights']) {
+                    const decorations = readium.getDecorations(group);
+                    if (decorations && decorations.requestLayout) decorations.requestLayout();
+                }
+            }
+
+            // Without it the last lines of a chapter stay glued to the bottom of the
+            // screen. This empty element lets them rise just below the middle, which
+            // reads as an ending. Scroll mode only: in paged mode it would add a page.
+            // It has to be an element: ReadiumCSS sets `padding` on body with
+            // !important, which beats any inline padding of ours.
+            // The floor: even a chapter whose last lines already sit high enough
+            // keeps some air below them, so the ending reads as an ending.
+            storyteller.endOfChapterSpacerRatio = 0.4;
+
+            // Distance, in pixels, between the middle of the last narrated fragment
+            // and the end of the document. Scrolling can never bring that fragment
+            // higher than this allows, so it tells us how much room is missing.
+            // The middle of the last thing the chapter has to say, in document
+            // coordinates.
+            storyteller.lastContentCenter = function lastContentCenter() {
+                const scroller = document.scrollingElement || document.documentElement;
+
+                let center = null;
+                for (const id of (storyteller.fragmentIds || [])) {
+                    const elementCenter = storyteller.elementCenter(document.getElementById(id));
+                    if (elementCenter !== null) center = elementCenter;
+                }
+
+                // Books without alignment fragments, and chapters whose last words
+                // aren't narrated, still need the room: fall back to whatever the
+                // document ends with.
+                if (center === null) {
+                    const blocks = document.body.querySelectorAll(
+                        'p, blockquote, div, li, h1, h2, h3, h4, h5, h6'
+                    );
+                    for (let i = blocks.length - 1; i >= 0; i--) {
+                        if (blocks[i].id === 'storyteller-end-spacer') continue;
+                        center = storyteller.elementCenter(blocks[i]);
+                        if (center !== null) break;
+                    }
+                }
+                if (center === null) return null;
+
+                return center + scroller.scrollTop;
+            }
+
+            storyteller.updateEndOfChapterSpacer = function updateEndOfChapterSpacer() {
+                let spacer = document.getElementById('storyteller-end-spacer');
+                if (!spacer) {
+                    spacer = document.createElement('div');
+                    spacer.id = 'storyteller-end-spacer';
+                    spacer.setAttribute('aria-hidden', 'true');
+                    document.body.appendChild(spacer);
+                }
+
+                const scroller = document.scrollingElement || document.documentElement;
+                const viewportHeight = window.innerHeight;
+
+                // This runs on every preference change and every props update, at
+                // times when the reader may be in the middle of a smooth scroll.
+                // So it measures around the spacer rather than collapsing it first:
+                // shortening the document, even for an instant, makes the browser
+                // pull the scroll position back to fit and cancels any scrolling
+                // under way. Nothing here may touch the scroll position.
+                const currentHeight = parseFloat(spacer.style.height) || 0;
+                const contentHeight = scroller.scrollHeight - currentHeight;
+
+                const setHeight = function setHeight(height) {
+                    const rounded = Math.max(0, Math.round(height));
+                    if (rounded === Math.round(currentHeight)) return;
+
+                    // Shrinking is the one case that can still drag the scroll
+                    // position back, so it's the one case worth guarding.
+                    const previousScrollTop = scroller.scrollTop;
+                    spacer.style.height = rounded + 'px';
+                    if (rounded < currentHeight && scroller.scrollTop !== previousScrollTop) {
+                        const maxScrollTop = Math.max(0, scroller.scrollHeight - viewportHeight);
+                        scroller.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+                    }
+                }
+
+                const isScrollMode = (document.documentElement.getAttribute('style') || '')
+                    .includes('readium-scroll-on');
+                // In paged mode the spacer would add a page of its own, and a
+                // chapter that already fits on screen has no end to scroll to.
+                if (!isScrollMode || contentHeight <= viewportHeight + 1) {
+                    setHeight(0);
+                    return;
+                }
+
+                let height = viewportHeight * storyteller.endOfChapterSpacerRatio;
+
+                // Without enough document below it, the scroller runs out of travel
+                // and the last sentences stay pinned to the bottom of the screen.
+                // Add exactly what the anchor needs, measured the same way the
+                // anchoring itself measures: from the middle of the element.
+                const center = storyteller.lastContentCenter();
+                if (center !== null) {
+                    const needed = viewportHeight * (1 - storyteller.readingAnchorRatio);
+                    height = Math.max(height, needed - (contentHeight - center));
+                }
+
+                setHeight(height);
+            }
+
+            storyteller.updateEndOfChapterSpacer();
+            // The scroll mode flag and the final layout both land after this script
+            // runs, so keep re-measuring until the document settles.
+            window.addEventListener('load', storyteller.updateEndOfChapterSpacer);
+            window.addEventListener('resize', storyteller.updateEndOfChapterSpacer);
+            window.addEventListener('orientationchange', storyteller.updateEndOfChapterSpacer);
+            new MutationObserver(() => storyteller.updateEndOfChapterSpacer())
+                .observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+            setTimeout(storyteller.updateEndOfChapterSpacer, 300);
+            setTimeout(storyteller.updateEndOfChapterSpacer, 1500);
         """
 
         userContentController.addUserScript(WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -1352,10 +1750,7 @@ extension EPUBView: EPUBNavigatorDelegate {
         userContentController.add(self, name: "storytellerSelectionCleared")
         userContentController.add(self, name: "storytellerInitialLocatorReady")
 
-        setCssVar("--st-padding-left", "\(props!.marginLeft)px")
-        setCssVar("--st-padding-right", "\(props!.marginRight)px")
-        setCssVar("--st-padding-top", "\(props!.marginTop)px")
-        setCssVar("--st-padding-bottom", "\(props!.marginBottom)px")
+        applyReadingStyleVars()
     }
 
     func navigator(_ navigator: ReadiumNavigator.Navigator, presentError error: ReadiumNavigator.NavigatorError) {
@@ -1381,6 +1776,7 @@ extension EPUBView: EPUBNavigatorDelegate {
                     storyteller.observer.observe(element)
                 });
             """)
+                applyReadingStyleVars()
                 if props!.isPlaying, props!.locator?.href == locator.href, let propLocator = props!.locator {
                     applyReadaloudDecoration(locator: propLocator)
                 }

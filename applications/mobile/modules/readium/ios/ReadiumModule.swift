@@ -286,6 +286,10 @@ public class ReadiumModule: Module {
                 view.pendingProps.lineHeight = prop
             }
 
+            Prop("paragraphSpacing") { (view: EPUBView, prop: Double) in
+                view.pendingProps.paragraphSpacing = prop
+            }
+
             Prop("textAlign") { (view: EPUBView, prop: String) in
                 let textAlign = switch prop {
                     case "left": TextAlignment.left
@@ -293,6 +297,14 @@ public class ReadiumModule: Module {
                 }
 
                 view.pendingProps.textAlign = textAlign
+            }
+
+            Prop("hyphenation") { (view: EPUBView, prop: Bool) in
+                view.pendingProps.hyphenation = prop
+            }
+
+            Prop("paragraphIndent") { (view: EPUBView, prop: Double) in
+                view.pendingProps.paragraphIndent = prop
             }
 
             Prop("customFonts") {(view: EPUBView, prop: [[String : String]]) in
