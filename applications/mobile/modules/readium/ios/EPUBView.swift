@@ -1018,6 +1018,31 @@ class EPUBView: ExpoView {
         }
     }
 
+    /// The passage the reading settings preview renders. Only the fragment being
+    /// narrated is passed along - with the audio stopped there is no "current
+    /// sentence", and the extractor falls back to what is on screen.
+    func getPreviewPassage() async -> String? {
+        guard let navigator = navigator else { return nil }
+
+        let fragmentId = (props?.isPlaying == true)
+            ? (props?.locator?.locations.fragments.first ?? "")
+            : ""
+
+        let result = await navigator.evaluateJavaScript("""
+            (function() {
+                return storyteller.getPreviewPassage("\(fragmentId)");
+            })();
+        """)
+
+        switch result {
+        case .success(let value):
+            return value as? String
+        case .failure(let e):
+            print(e)
+            return nil
+        }
+    }
+
     func handleClipChanged(fragmentId: String) {
         guard let props else { return }
 
@@ -1621,6 +1646,128 @@ extension EPUBView: EPUBNavigatorDelegate {
                 document.head.appendChild(paraSpacingStyle);
             }
 
+            // Picks the passage the reading settings preview shows. The reader
+            // recognises the page they just left, which is the whole point of the
+            // preview: they watch a setting act on text they were actually reading.
+            //
+            // Called once, when the settings open. The result is frozen from there
+            // on - re-extracting as settings change would move the text under the
+            // reader's finger, which is exactly what the preview exists to avoid.
+            storyteller.getPreviewPassage = function getPreviewPassage(fragmentId) {
+                const paragraphs = Array.from(
+                    document.querySelectorAll(storyteller.paragraphSelector)
+                ).filter((el) => el.textContent.trim().length > 0);
+                if (paragraphs.length === 0) return null;
+
+                let startIndex = -1;
+
+                // Narration wins: that sentence is what the reader is looking at.
+                // Back up to the top of its paragraph so the preview still opens on
+                // a clean first line rather than mid-sentence.
+                if (fragmentId) {
+                    const fragment = document.getElementById(fragmentId);
+                    if (fragment) {
+                        startIndex = paragraphs.findIndex((el) => el.contains(fragment));
+                    }
+                }
+
+                // Otherwise the first paragraph that *begins* on screen.
+                if (startIndex === -1) {
+                    startIndex = paragraphs.findIndex((el) => {
+                        const top = el.getBoundingClientRect().top;
+                        return top >= 0 && top < window.innerHeight;
+                    });
+                }
+
+                // Nothing begins on screen: the reader is inside one long paragraph
+                // that fills the viewport. Show it from its start.
+                if (startIndex === -1) {
+                    startIndex = paragraphs.findIndex((el) => {
+                        const box = el.getBoundingClientRect();
+                        return box.top < 0 && box.bottom > 0;
+                    });
+                }
+
+                if (startIndex === -1) startIndex = 0;
+
+                // Collect forwards until there is comfortably more text than the
+                // panel can hold. A passage that fits would leave the fade at the
+                // bottom empty, and the fade is what shows the text carries on.
+                const container = document.createElement('div');
+                let length = 0;
+                for (let i = startIndex; i < paragraphs.length && length < 1500; i++) {
+                    const clone = paragraphs[i].cloneNode(true);
+                    clone.removeAttribute('style');
+                    clone.removeAttribute('id');
+                    // The preview cannot style `p` and hope: this book's
+                    // paragraphs are `<div>`s, the next one's may be something
+                    // else again. Name them here, where we already know which
+                    // blocks count as paragraphs.
+                    clone.setAttribute('class', 'st-p');
+                    container.appendChild(clone);
+                    length += paragraphs[i].textContent.trim().length;
+                }
+
+                // Anything that would draw a box, fetch a file or invite a tap has no
+                // place in a preview. Links are unwrapped rather than dropped so the
+                // sentence they sit in stays whole.
+                container
+                    .querySelectorAll('img, svg, picture, video, audio, sup, sub, br + br')
+                    .forEach((el) => el.remove());
+                container.querySelectorAll('a').forEach((el) => {
+                    el.replaceWith(...el.childNodes);
+                });
+
+                const text = container.textContent.trim();
+                if (text.length < 80) return null;
+
+                // The preview has to look like the page the reader just left, and
+                // the geometry it needs to match is the product of ReadiumCSS, our
+                // own rules and the publisher's stylesheet all interacting. Rather
+                // than try to reconstruct that from the settings - the fastest way
+                // to a preview that quietly disagrees with the reader - measure what
+                // the text actually ended up with and let the preview scale from
+                // there.
+                const sample = paragraphs[startIndex];
+                const style = getComputedStyle(sample);
+                const box = sample.getBoundingClientRect();
+                const rootSize = parseFloat(
+                    getComputedStyle(document.documentElement).fontSize
+                );
+
+                // As a share of the width rather than in pixels: the preview panel
+                // is not guaranteed to be as wide as the reader, and a margin that
+                // is right in pixels but wrong in proportion still reads as wrong.
+                const width = window.innerWidth;
+
+                // The specimen at the top of the preview is meant to sit at the
+                // size of a chapter title, so take that from the book rather than
+                // inventing one.
+                const heading = document.querySelector('h1, h2, h3');
+                const headingStyle = heading ? getComputedStyle(heading) : null;
+
+                return JSON.stringify({
+                    html: container.innerHTML,
+                    metrics: {
+                        paddingLeftRatio: box.left / width,
+                        paddingRightRatio: (width - box.right) / width,
+                        rootFontSize: rootSize,
+                        fontSize: parseFloat(style.fontSize),
+                        lineHeight: parseFloat(style.lineHeight),
+                        headingSize: headingStyle
+                            ? parseFloat(headingStyle.fontSize)
+                            : null,
+                        headingWeight: headingStyle ? headingStyle.fontWeight : null,
+                        headingLetterSpacing: headingStyle
+                            ? headingStyle.letterSpacing
+                            : null
+                    }
+                });
+            }
+
+            // Decorations are positioned in document coordinates when they're
+            // applied. Changing paragraph spacing reflows the text under them, so
+            // the boxes have to be measured again.
             storyteller.relayoutDecorations = function relayoutDecorations() {
                 if (!globalThis.readium || !readium.getDecorations) return;
                 for (const group of ['overlay', 'highlights']) {

@@ -30,6 +30,9 @@ export type BookshelfState = {
   currentSearchQuery: string | null
   returnToPositions: Record<UUID, ReturnToPosition>
   footnoteContent: string | null
+  /// Frozen snapshot of the text the reader had in front of them, taken when the
+  /// reading settings open so the preview can restyle it live.
+  settingsPreviewPassage: string | null
 }
 
 const initialState: BookshelfState = {
@@ -45,6 +48,7 @@ const initialState: BookshelfState = {
   currentSearchQuery: null,
   returnToPositions: {},
   footnoteContent: null,
+  settingsPreviewPassage: null,
 }
 
 export const bookshelfSlice = createSlice({
@@ -163,6 +167,12 @@ export const bookshelfSlice = createSlice({
     },
     footnoteClosed(state) {
       state.footnoteContent = null
+    },
+    settingsPreviewPassageChanged(
+      state,
+      action: PayloadAction<{ passage: string | null }>,
+    ) {
+      state.settingsPreviewPassage = action.payload.passage
     },
   },
   extraReducers: (builder) => {

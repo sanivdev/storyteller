@@ -209,6 +209,10 @@ public class ReadiumModule: Module {
                 await view.navigator?.goBackward(options: .animated)
             }
 
+            AsyncFunction("getPreviewPassage") { (view: EPUBView) -> String? in
+                return await view.getPreviewPassage()
+            }
+
             AsyncFunction("getFragmentPageProportion") { (view: EPUBView, fragmentId: String) -> [String: Any]? in
                 return await view.getFragmentPageProportion(fragmentId: fragmentId)
             }

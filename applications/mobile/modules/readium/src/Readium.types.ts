@@ -301,6 +301,7 @@ export type EPUBViewRef = {
     fragmentId: string,
   ) => Promise<FragmentPageProportion | null>
   setNavigationTapsSuppressed: (suppressed: boolean) => Promise<void>
+  getPreviewPassage: () => Promise<string | null>
 }
 
 export interface StorytellerTrack {
