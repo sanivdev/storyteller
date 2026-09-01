@@ -13,7 +13,12 @@ import BaseColorPicker, {
 import { withUniwind } from "uniwind"
 
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { Text } from "@/components/ui/text"
 
 const ColorPicker = withUniwind(BaseColorPicker)
@@ -63,14 +68,16 @@ export function ColorPickerDialog({ initialValue, onSave }: Props) {
             inputTitleClassName="text-foreground"
           />
         </ColorPicker>
-        <Button
-          className="self-end"
-          onPress={() => {
-            onSave(value.slice(0, 7))
-          }}
-        >
-          <Text>Save</Text>
-        </Button>
+        <DialogClose asChild>
+          <Button
+            className="self-end"
+            onPress={() => {
+              onSave(value.slice(0, 7))
+            }}
+          >
+            <Text>Save</Text>
+          </Button>
+        </DialogClose>
       </DialogContent>
     </Dialog>
   )

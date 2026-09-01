@@ -210,7 +210,7 @@ public class ReadiumModule: Module {
         }
 
         View(EPUBView.self) {
-            Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onError", "onHighlightTap", "onShowFootnote", "onScroll")
+            Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onError", "onHighlightTap", "onShowFootnote", "onScroll", "onDebug")
 
             AsyncFunction("setNavigationTapsSuppressed") { (view: EPUBView, suppressed: Bool) in
                 view.navigationTapsSuppressed = suppressed

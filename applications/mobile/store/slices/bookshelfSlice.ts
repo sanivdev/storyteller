@@ -38,6 +38,18 @@ export type BookshelfState = {
   /// find the words. The reader component takes it from here and scrolls the
   /// highlight itself into view, once the chapter holding it is drawn.
   pendingHighlightScroll: { bookUuid: UUID; highlightUuid: UUID } | null
+  /// Where the reader is looking while the narration plays somewhere else. The
+  /// native view only reports a locator during playback when the narrated
+  /// sentence has left the screen, so a value here means the reader has walked
+  /// away from the audio. Pausing then keeps their place instead of dragging
+  /// them back to the narration.
+  readerLocatorWhilePlaying: { bookUuid: UUID; locator: ReadiumLocator } | null
+  /// Set as soon as the reader scrolls with their own finger while the audio
+  /// plays. Only real gestures reach us - the native side filters out the
+  /// scrolling it does itself to follow the narration - so this means the
+  /// reader has taken over. Pausing then must not save the audio's position:
+  /// that would be handed back to the open reader as a place to restore.
+  readerScrolledWhilePlaying: boolean
 }
 
 const initialState: BookshelfState = {
@@ -55,6 +67,8 @@ const initialState: BookshelfState = {
   footnoteContent: null,
   settingsPreviewPassage: null,
   pendingHighlightScroll: null,
+  readerLocatorWhilePlaying: null,
+  readerScrolledWhilePlaying: false,
 }
 
 export const bookshelfSlice = createSlice({
@@ -138,6 +152,24 @@ export const bookshelfSlice = createSlice({
     },
     isPlayingChanged(state, action: PayloadAction<{ isPlaying: boolean }>) {
       state.isPlaying = action.payload.isPlaying
+      // Playing again hands the lead back to the narration.
+      if (action.payload.isPlaying) {
+        state.readerLocatorWhilePlaying = null
+        state.readerScrolledWhilePlaying = false
+      }
+    },
+    readerLocatorObservedWhilePlaying(
+      state,
+      action: PayloadAction<{ bookUuid: UUID; locator: ReadiumLocator }>,
+    ) {
+      state.readerLocatorWhilePlaying = action.payload
+    },
+    readerScrolledWhilePlaying(state) {
+      state.readerScrolledWhilePlaying = true
+    },
+    readerLocatorForgotten(state) {
+      state.readerLocatorWhilePlaying = null
+      state.readerScrolledWhilePlaying = false
     },
     bookDeleted(state, action: PayloadAction<{ bookUuid: UUID }>) {
       const { bookUuid } = action.payload

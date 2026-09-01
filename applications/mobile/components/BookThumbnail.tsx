@@ -1,5 +1,5 @@
 import { Link, useRouter } from "expo-router"
-import { BookOpen, Headphones } from "lucide-react-native"
+import { ArrowDownToLine, BookOpen, Headphones } from "lucide-react-native"
 import { Pressable, View, type ViewStyle } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
@@ -31,12 +31,19 @@ interface Props {
   width?: number
   /** Hide the author/title lines to show the cover alone (grid layouts). */
   showMetadata?: boolean
+  /**
+   * Dim the cover and badge it when nothing is on the device yet. The library
+   * grid lists server books alongside downloaded ones and needs to tell them
+   * apart; screens that only ever show downloaded books leave this off.
+   */
+  showDownloadAffordance?: boolean
 }
 
 export function BookThumbnail({
   book,
   width = DEFAULT_THUMBNAIL_WIDTH,
   showMetadata = true,
+  showDownloadAffordance = false,
 }: Props) {
   const router = useRouter()
   const height = Math.round(width * THUMBNAIL_HEIGHT_RATIO)
@@ -146,6 +153,8 @@ export function BookThumbnail({
       : []),
   ]
 
+  const notOnDevice = showDownloadAffordance && !downloadedFormats.length
+
   const cover = (
     <Stack
       // should be a more elegant way to get the text a little closer
@@ -155,7 +164,10 @@ export function BookThumbnail({
       )}
       style={{ height, width }}
     >
-      <View style={{ height, width }}>
+      <View
+        style={{ height, width }}
+        className={cn(notOnDevice && "opacity-40")}
+      >
         <BookThumbnailImage
           book={book}
           height={height}
@@ -163,6 +175,23 @@ export function BookThumbnail({
           width={width}
         />
       </View>
+      {notOnDevice && (
+        <View
+          pointerEvents="none"
+          className="absolute top-0 right-0 bottom-0 left-0 items-center justify-center"
+        >
+          <Stack
+            className="bg-background/90 items-center justify-center rounded-full"
+            style={{ height: height / 5, width: height / 5 }}
+          >
+            <Icon
+              as={ArrowDownToLine}
+              className="text-foreground"
+              size={height / 10}
+            />
+          </Stack>
+        </View>
+      )}
     </Stack>
   )
 

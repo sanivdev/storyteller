@@ -21,6 +21,14 @@ export function getIsPlaying(state: RootState) {
   return state.bookshelf.isPlaying
 }
 
+export function getReaderLocatorWhilePlaying(state: RootState) {
+  return state.bookshelf.readerLocatorWhilePlaying
+}
+
+export function getReaderScrolledWhilePlaying(state: RootState) {
+  return state.bookshelf.readerScrolledWhilePlaying
+}
+
 export function getCurrentTrack(state: RootState) {
   return state.bookshelf.currentTrack
 }

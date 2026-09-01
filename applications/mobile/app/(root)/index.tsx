@@ -40,6 +40,24 @@ const MINI_PLAYER_PADDING = 160
 
 const EMPTY_BOOKS: BookWithRelations[] = []
 
+function isDownloaded(book: BookWithRelations) {
+  return (
+    book.audiobook?.downloadStatus === "DOWNLOADED" ||
+    book.ebook?.downloadStatus === "DOWNLOADED" ||
+    book.readaloud?.downloadStatus === "DOWNLOADED"
+  )
+}
+
+/** Mirrors useAvailableFormats: what the server will actually hand over. */
+function hasAvailableFormat(book: BookWithRelations) {
+  if (book.ebook || book.audiobook) return true
+
+  return (
+    book.readaloud?.status === "ALIGNED" ||
+    (!!book.readaloud && book.readaloud.downloadStatus !== "NONE")
+  )
+}
+
 async function pickBookFile() {
   const result = await DocumentPicker.getDocumentAsync({
     type: ["application/epub+zip", "application/epub"],
@@ -69,18 +87,19 @@ export default function Home() {
     }
   }, [isFocused, liveBooks])
 
-  const onDevice = useMemo(() => {
-    return books
-      .filter(
-        (book) =>
-          book.audiobook?.downloadStatus === "DOWNLOADED" ||
-          book.ebook?.downloadStatus === "DOWNLOADED" ||
-          book.readaloud?.downloadStatus === "DOWNLOADED",
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).valueOf() - new Date(a.createdAt).valueOf(),
-      )
+  // Downloaded books first, then everything the server offers but that isn't
+  // on the device yet, so the shelf shows the whole library rather than only
+  // what has been fetched.
+  const shelf = useMemo(() => {
+    const newestFirst = (a: BookWithRelations, b: BookWithRelations) =>
+      new Date(b.createdAt).valueOf() - new Date(a.createdAt).valueOf()
+
+    const downloaded = books.filter(isDownloaded).sort(newestFirst)
+    const availableOnServer = books
+      .filter((book) => !isDownloaded(book) && hasAvailableFormat(book))
+      .sort(newestFirst)
+
+    return [...downloaded, ...availableOnServer]
   }, [books])
 
   const playingBookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
@@ -99,7 +118,7 @@ export default function Home() {
     <View className="flex-1 bg-transparent">
       <FlatList
         ref={listRef}
-        data={onDevice}
+        data={shelf}
         // FlatList can't change its column count in place, so remount on rotation.
         key={columns}
         numColumns={columns}
@@ -114,7 +133,12 @@ export default function Home() {
           paddingBottom: miniPlayerShown ? MINI_PLAYER_PADDING : GRID_ROW_GAP,
         }}
         renderItem={({ item: book }) => (
-          <BookThumbnail book={book} width={itemWidth} showMetadata={false} />
+          <BookThumbnail
+            book={book}
+            width={itemWidth}
+            showMetadata={false}
+            showDownloadAffordance
+          />
         )}
         refreshControl={
           <RefreshControl

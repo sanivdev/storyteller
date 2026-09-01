@@ -137,8 +137,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // iPhone only.
       supportsTablet: false,
       bundleIdentifier: IS_DEV
-        ? "dev.smoores.Storyteller.dev"
-        : "dev.smoores.Storyteller",
+        ? "com.gabrielvinas.storyteller.dev"
+        : "com.gabrielvinas.storyteller",
       config: {
         usesNonExemptEncryption: false,
       },

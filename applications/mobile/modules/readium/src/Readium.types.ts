@@ -274,6 +274,10 @@ export type EPUBViewProps = {
   onLocatorChange?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
   onMiddleTouch?: (event: NativeSyntheticEvent<void>) => void
   onScroll?: (event: NativeSyntheticEvent<{ direction: "up" | "down" }>) => void
+  // Fires only when a loaded chapter's injected script died partway.
+  onDebug?: (
+    event: NativeSyntheticEvent<{ tag: string; report: string }>,
+  ) => void
   onSelection?: (
     event: NativeSyntheticEvent<TextSelection | { cleared: true }>,
   ) => void

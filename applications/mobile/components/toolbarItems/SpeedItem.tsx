@@ -77,7 +77,7 @@ function SpeedControl({
           <Icon as={PlusCircle} size={16} />
         </Button>
       </Group>
-      <Group className="flex-wrap gap-2">
+      <Group className="flex-wrap justify-center gap-2">
         {speedPresets.map((speed) => (
           <Button
             accessibilityLabel={`Set ${label.toLowerCase()} speed to ${speed}x`}
@@ -124,20 +124,6 @@ export function SpeedMenuContent({
         <Text>Playback speed</Text>
       </Group>
       <SpeedControl
-        label="Listening"
-        value={listeningSpeed}
-        onChange={(speed) => {
-          updateBookPreference({
-            bookUuid,
-            name: "audio",
-            value: {
-              ...bookPreferences?.audio,
-              speed,
-            },
-          })
-        }}
-      />
-      <SpeedControl
         label="Readaloud"
         value={readaloudSpeed}
         onChange={(readaloudSpeed) => {
@@ -147,6 +133,20 @@ export function SpeedMenuContent({
             value: {
               ...bookPreferences?.audio,
               readaloudSpeed,
+            },
+          })
+        }}
+      />
+      <SpeedControl
+        label="Listening"
+        value={listeningSpeed}
+        onChange={(speed) => {
+          updateBookPreference({
+            bookUuid,
+            name: "audio",
+            value: {
+              ...bookPreferences?.audio,
+              speed,
             },
           })
         }}

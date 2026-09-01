@@ -29,6 +29,8 @@ import {
   getCurrentlyPlayingBookUuid,
   getCurrentlyPlayingFormat,
   getIsPlaying,
+  getReaderLocatorWhilePlaying,
+  getReaderScrolledWhilePlaying,
   getReturnToPosition,
 } from "@/store/selectors/bookshelfSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
@@ -225,12 +227,27 @@ startAppListening({
       const format = getCurrentlyPlayingFormat(listenerApi.getState())
       if (!format) return
 
-      const locator = await getLocatorFromTrackPosition(
-        currentBookUuid,
-        format,
-        currentTrack,
-        position,
-      )
+      // The reader can be reading ahead of - or behind - the narration when they
+      // hit pause. Saving the audio's locator then pushes it back onto the open
+      // reader as a position to restore, which drags them back to the narrated
+      // chapter. Their own spot wins: that is where they asked to stay.
+      const readerLocator = getReaderLocatorWhilePlaying(listenerApi.getState())
+      const readerTookOver = getReaderScrolledWhilePlaying(listenerApi.getState())
+      // Without a locator of their own - the reader scrolled but the view never
+      // reported where to - saving nothing at all still leaves them in place.
+      // Their next scroll, now that the audio is paused, records the position
+      // the usual way.
+      if (readerTookOver && readerLocator?.bookUuid !== currentBookUuid) return
+
+      const locator =
+        readerLocator?.bookUuid === currentBookUuid
+          ? readerLocator.locator
+          : await getLocatorFromTrackPosition(
+              currentBookUuid,
+              format,
+              currentTrack,
+              position,
+            )
 
       if (!locator) return
 

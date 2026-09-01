@@ -8,6 +8,7 @@ import { TouchableOpacity, View } from "react-native"
 import { type BookWithRelations } from "@/database/books"
 import { defaultPreferences } from "@/database/preferencesTypes"
 import { useColorTheme } from "@/hooks/useColorTheme"
+import { logger } from "@/logger"
 import { EPUBView } from "@/modules/readium"
 import {
   type EPUBViewRef,
@@ -159,6 +160,15 @@ export function Epub({ book, format, locator }: Props) {
     }
   }, [pendingHighlightScroll, book.uuid, dispatch])
 
+  // A remembered reading spot only means anything while this reader is on
+  // screen.
+  useEffect(
+    () => () => {
+      dispatch(bookshelfSlice.actions.readerLocatorForgotten())
+    },
+    [dispatch],
+  )
+
   const showingFootnote = useAppSelector(
     (state) => state.bookshelf.footnoteContent !== null,
   )
@@ -271,6 +281,17 @@ export function Epub({ book, format, locator }: Props) {
           }}
           onLocatorChange={(event) => {
             if (isPlaying) {
+              // While the narration plays, the native view only reports a
+              // locator once the narrated sentence has left the screen: the
+              // reader has gone reading somewhere else. Remember where, so
+              // pausing keeps their place instead of saving - and jumping back
+              // to - the audio's.
+              dispatch(
+                bookshelfSlice.actions.readerLocatorObservedWhilePlaying({
+                  bookUuid: book.uuid,
+                  locator: event.nativeEvent,
+                }),
+              )
               return
             }
 
@@ -287,7 +308,22 @@ export function Epub({ book, format, locator }: Props) {
             // nothing to toggle.
             setMiniPlayerHidden(false)
           }}
+          onDebug={(event) => {
+            // Only fires for a chapter whose injected script died partway: no
+            // paragraph spacing, no margins, no end-of-chapter space, and
+            // nothing on screen that says why.
+            logger.error(
+              `[readium spread broken: ${event.nativeEvent.tag}] ${event.nativeEvent.report}`,
+            )
+          }}
           onScroll={(event) => {
+            // Only real gestures get here - the native side filters out the
+            // scrolling it does to follow the narration - so this is the reader
+            // taking over from the audio. Pausing has to leave them where they
+            // are rather than save the narration's place over theirs.
+            if (isPlaying) {
+              dispatch(bookshelfSlice.actions.readerScrolledWhilePlaying())
+            }
             // Auto scrolling follows the narration; it shouldn't hide the player.
             if (isPlaying) return
             if (event.nativeEvent.direction !== "down") return

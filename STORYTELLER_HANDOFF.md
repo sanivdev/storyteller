@@ -547,6 +547,167 @@ Deux détails de la recette d'instrumentation, appris à la dure :
 **Vérifié dans le simulateur** (cadre natif + capture) ; ressenti du geste à confirmer
 par le user.
 
+### Session du 2026-09-01 (nuit) — la pause ramenait au chapitre de l'audio, non commité
+
+Symptôme : audio en cours, le lecteur défile jusqu'au chapitre suivant, appuie sur
+pause — et se retrouve rejeté au chapitre où l'audio en était.
+
+**Deux mécanismes, corrigés tous les deux** (le premier est très probablement celui qui
+faisait le mal : le correctif TS seul n'avait rien changé) :
+
+1. **`ScrollEPUBLayoutBehavior.shouldNavigateToLocator` était une simple comparaison de
+   chapitres**, ré-évaluée à *chaque* changement de prop — donc aussi au basculement de
+   `isPlaying` à la pause. Aucune écriture de position n'était nécessaire pour être
+   ramené en arrière : la seule pause suffisait, puisque la position enregistrée était
+   restée celle de l'audio (le défilement du lecteur n'est pas enregistré pendant la
+   narration). Elle exige désormais `locatorChangedFromExternalUpdate` : seule une
+   position qui a réellement bougé peut déplacer la page. Effet de bord bienvenu, à
+   vérifier : un changement de typographie ne peut plus déplacer la page non plus
+   (piste de reprise n° 1).
+
+2. **Le listener de pause** (`syncListeners.ts`, sur `isPlayingChanged(false)`)
+   enregistrait la position de l'audio comme position de lecture, qui redescend en prop
+   `locator` vers la vue. Il s'appuie maintenant sur deux nouveaux états du slice :
+   `readerLocatorWhilePlaying` (le natif n'émet un locator pendant la narration que
+   lorsque la phrase lue a quitté l'écran — une émission veut donc dire « le lecteur est
+   parti ailleurs ») et `readerScrolledWhilePlaying` (alimenté par `onScroll`, que le
+   script injecté **ne déclenche que pour de vrais gestes**, son propre défilement de
+   suivi étant filtré). Si le lecteur a pris la main : on enregistre sa position à lui,
+   ou, à défaut, on n'enregistre rien du tout. Les deux états sont remis à zéro dès
+   qu'on repart en lecture (la narration reprend le lead) et au démontage du lecteur.
+
+**Vérifié par le user sur son iPhone.** Non instrumenté : les sondes posées n'ont jamais
+remonté (les logs de l'appareil ne ressortent pas dans le `expo run:ios` lancé depuis
+l'agent — le flux s'arrête à « Connecting to: iPhone »). On ne sait donc pas lequel des
+deux correctifs porte réellement ; les deux se défendent séparément.
+
+**Fausse alerte pendant cette session, à reconnaître au vol :** juste après le build,
+le user a signalé coup sur coup que l'espace de fin de chapitre avait disparu (dernière
+phrase collée en bas) et que l'interligne semblait cassé — les deux « tout le temps »,
+audio ou non. Rien dans l'arbre ne pouvait l'expliquer : le script injecté était
+syntaxiquement intact (vérifié en extrayant le littéral `scriptSource` et en le passant
+à `node --check`, après avoir remplacé les interpolations `\(…)` et désescapé `\\`),
+et le seul changement natif ne touche qu'à la navigation. **Un rechargement complet de
+Metro a tout remis d'aplomb.** C'était un état bancal de Fast Refresh — les fichiers TS
+avaient été édités pendant que l'app tournait. Avant de chercher une régression sur ces
+deux symptômes-là : demander un reload franc.
+
+**À savoir pour la prochaine fois : le user teste maintenant sur son iPhone**
+(`APP_VARIANT=development npx expo run:ios --device 00008110-001C50D93AD0A01E`), pas sur
+le simulateur. La recette « écrire dans un fichier de `Documents/` et le lire depuis le
+Mac » ne s'applique plus telle quelle ; `logger.info` (`logger.ts`, transport console +
+fichier) sort dans **le terminal Metro du user**, qu'il faut lui demander de copier.
+
+### Session du 2026-09-01 (nuit) — la mise en page cassait chapitre par chapitre, non commité
+
+Symptôme du user, après plusieurs allers-retours entre deux chapitres : l'espacement des
+paragraphes disparaît **dans un chapitre et pas dans l'autre**, l'espace de fin de
+chapitre disparaît, et parfois le bord haut de la fenêtre de lecture se rabaisse en
+laissant un vide sous la barre d'outils.
+
+**Cause, trouvée par la sonde et par rien d'autre.** Le script injecté **meurt en cours
+d'exécution** dans certains documents :
+
+```
+TypeError: Argument 1 ('target') to IntersectionObserver.observe
+must be an instance of Element
+```
+
+`setupUserScripts` stampe dans **chaque** WebView les fragments d'alignement de
+`props.locator`, c'est-à-dire ceux du chapitre affiché. Or Readium construit les
+chapitres voisins à l'avance : ces identifiants n'existent pas dans leur document,
+`getElementById` renvoie `null`, `observe(null)` lève — et **tout ce qui suit dans le
+script n'existe jamais** dans ce document. Or ce qui suit, c'est la règle d'espacement
+des paragraphes, les marges latérales et l'espace de fin de chapitre.
+
+Ce n'était donc pas intermittent : les chapitres préparés à l'avance étaient
+**systématiquement** cassés, et ne redevenaient corrects que reconstruits alors qu'ils
+étaient le chapitre affiché. D'où l'illusion d'aléatoire. Ne touchait que les livres
+**avec alignement audio** : sans fragments, la liste est vide et rien ne plante.
+
+**Correctif :** `storyteller.observeFragments(ids)` ignore les identifiants absents du
+document. `locationDidChange` lui redonne les bons dès que le chapitre est affiché, donc
+ne rien observer dans un voisin ne coûte rien. **Vérifié par le user sur son iPhone.**
+
+#### Deux garde-fous permanents posés au passage
+
+1. **Le script est enveloppé dans un `try/catch`** qui enregistre l'erreur dans
+   `globalThis.__stScriptError` au lieu de mourir en silence. Indispensable :
+   **WebKit anonymise les erreurs non rattrapées d'un script injecté** en
+   `"Script error." @0:0`, sans ligne ni pile — un `window.addEventListener('error')`
+   ne sert donc à rien ici. L'objet attrapé dans un `catch`, lui, porte son message et
+   sa pile. C'est ce qui a livré la réponse en un essai.
+2. **`emitSpreadHealthReport()`** interroge chaque chapitre chargé après un changement
+   de chapitre et ne parle **que** si l'un d'eux est cassé (script présent mais
+   `scriptReachedEnd` faux). Il sort en `logger.error` via l'événement `onDebug`, donc
+   dans le terminal Metro. Un chapitre cassé n'a aucun signe extérieur — le texte est
+   là, la narration suit, les taps marchent — d'où l'utilité de le dire.
+
+**Recette d'instrumentation qui a marché**, à réutiliser telle quelle : ajouter un
+événement à la vue (`Events(...)` dans `ReadiumModule.swift`, `EventDispatcher` dans
+`EPUBView.swift`, la prop dans `Readium.types.ts`, un `logger.info` dans `Epub.tsx`),
+puis évaluer une sonde JS dans **toutes** les WebViews et renvoyer un JSON par chapitre.
+Le tableau comparatif entre chapitres voisins au même instant est ce qui a rendu la
+cause évidente :
+
+```
+043 ranToEnd true  paraStyleEl true  spacer 321px
+045 ranToEnd FALSE paraStyleEl false spacer absent  ← cassé
+047 ranToEnd true  paraStyleEl true  spacer 239px
+```
+
+#### Deux corrections annexes, faites avant de trouver la vraie cause
+
+Elles se défendent seules et sont gardées :
+
+- **`setCssVar`, `relayoutDecorations` et `refreshEndOfChapterSpacer` diffusent
+  maintenant à toutes les WebViews chargées** (`spreadWebViews()` /
+  `evaluateInAllSpreads()`). `EPUBNavigatorViewController.evaluateJavaScript` ne parle
+  qu'à `paginationView.currentView` (l. 945 du pod) : un chapitre déjà en mémoire ratait
+  tout changement de réglage. Readium fait pareil pour ses propres propriétés
+  (`runScript: ..., in: .loadedResources`).
+- **`applyTopContentInset` ne pose plus l'inset que sur les scroll views des WebViews.**
+  Il parcourait toutes les `UIScrollView` sous `navigator.view`, or la `PaginationView`
+  de Readium **en est une** et vient en premier. Elle recevait la hauteur de barre et
+  **descendait tout le bloc des chapitres** — le vide sous la barre, avec le texte coupé
+  en haut. Rien ne réécrit jamais cet inset : c'était définitif jusqu'au relancement.
+  Ne se déclenchait qu'au changement de `marginTop`, donc au retour d'une feuille de
+  réglages. Ajouté aussi : en mode paginé Readium réserve la place en déplaçant la
+  WebView (`EPUBReflowableSpreadView.updateContentInset`), y écrire un inset compterait
+  la barre deux fois — d'où le garde `props?.scrollMode == true`.
+
+#### Effet de bord assumé : les titres que le livre centrait
+
+Une fois le script réparé, la règle `text-align: var(--st-text-align) !important`
+s'applique enfin dans les chapitres liminaires — qui sont **exactement** ceux qui
+étaient cassés (une page de titre tient en un écran). « Book Three / THE PROPHET » de
+Dune est passé du centre à la gauche. Ce n'est pas une régression : c'est le
+« point à surveiller » écrit lors de la session sur les interrupteurs typographiques,
+qui vient de se réaliser. Le bug centrait ces titres par accident.
+
+Les vrais titres sont épargnés : `h1`–`h6` ne sont pas dans `paragraphSelector`. Ne
+sont touchés que les livres qui font leurs titres en `<p>` ou en `<div>`. C'est le
+piège inverse de la règle « ne jamais nommer une balise » : à décrire les blocs par leur
+forme, on attrape aussi ce que l'éditeur centre volontairement.
+
+**Le user a vu, ça lui convient, et il a demandé de ne pas corriger** — la crainte, tout
+à fait fondée, d'introduire pire en touchant à ce script. Décision partagée.
+
+**Si on y revient un jour**, la méthode et ses deux pièges de timing :
+
+- mesurer `getComputedStyle(bloc).textAlign` **avant** d'injecter notre règle, sinon on
+  lit sa propre valeur (même famille d'erreur que le « piège du repli » de l'aperçu
+  vivant) ;
+- mais pas à `documentEnd` : les feuilles du livre ne sont pas forcément chargées, on
+  mesurerait l'alignement par défaut et on ne détecterait rien — en silence. Donc au
+  `load`, en désactivant temporairement notre feuille (`styleEl.disabled = true`) le
+  temps de la mesure ;
+- **ne mesurer que les blocs courts** (< ~200 caractères). Un titre centré est court par
+  nature, et un `getComputedStyle` par bloc force un recalcul de mise en page : un
+  chapitre de ce Dune fait 35 000 px. C'est ce qui rend l'idée viable.
+
+Exclure alors ces blocs de l'alignement **et** de l'alinéa, mais pas de l'espacement.
+
 ### Bugs connus, en attente
 
 1. **Import de police personnalisée.** Symptôme (2026-08-30) : le sélecteur de
@@ -722,6 +883,10 @@ It can be removed once everything works, but leave it alone until then.
    depuis la bibliothèque).
 3. Vérifier l'import d'une police personnalisée (correctif `PortalHost`).
 4. Corriger le bug de suppression de police décrit plus haut.
+5. **Titres que le livre centre, écrasés par l'alignement global** — le user a vu et a
+   choisi de ne pas y toucher. Ne rouvrir que si un livre en souffre visiblement (vers,
+   épigraphe, dédicace). Méthode et pièges de timing : session du 2026-09-01 (nuit),
+   « la mise en page cassait chapitre par chapitre ».
 
 ## Debugger la WebView Readium (méthode qui a marché)
 

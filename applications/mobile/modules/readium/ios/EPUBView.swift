@@ -197,9 +197,21 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
         }
 
         let currentLocation = view.navigator?.currentLocation
-        return change.layoutModeChanged ||
-            currentLocation == nil ||
-            locator.href != currentLocation?.href
+        if change.layoutModeChanged || currentLocation == nil {
+            return true
+        }
+
+        // Every prop change runs this again - pausing, a typography tweak, the
+        // toolbar being measured. The saved position lags behind the page
+        // whenever the reader walks off on their own, since their scrolling
+        // isn't saved while the narration plays; acting on a locator that
+        // hasn't moved then drags them back to wherever the audio is. Only a
+        // locator that actually changed asks for the page to move.
+        guard change.locatorChangedFromExternalUpdate else {
+            return false
+        }
+
+        return locator.href != currentLocation?.href
     }
 
     func navigate(to locator: Locator, on view: EPUBView) {
@@ -295,6 +307,7 @@ class EPUBView: ExpoView {
     let onHighlightTap = EventDispatcher()
     let onShowFootnote = EventDispatcher()
     let onScroll = EventDispatcher()
+    let onDebug = EventDispatcher()
 
     /// When true, taps in the horizontal navigation zones stop turning pages and
     /// are reported as middle touches instead, so the first tap after the reader
@@ -554,13 +567,16 @@ class EPUBView: ExpoView {
     /// mode, margins and font size all change whether it's needed, and those are
     /// applied to the live document without reloading the injected script.
     func refreshEndOfChapterSpacer() {
-        guard let epubNav = navigator else { return }
+        guard navigator != nil else { return }
 
-        Task {
+        Task { @MainActor in
             // Preference changes (font size, margins, layout mode) reflow the
             // document a moment after they're submitted.
             try? await Task.sleep(nanoseconds: 200_000_000)
-            await epubNav.evaluateJavaScript("""
+            // Every loaded chapter, not just the one on screen: the spacer is
+            // measured against the text, and the text has just reflowed in all
+            // of them.
+            evaluateInAllSpreads("""
                 (function() {
                     if (!globalThis.storyteller || !storyteller.updateEndOfChapterSpacer) return false;
                     storyteller.updateEndOfChapterSpacer();
@@ -716,17 +732,122 @@ class EPUBView: ExpoView {
         hyphenation ? "auto" : "none"
     }
 
+    /// Watchdog. A chapter whose injected script died halfway is not visibly
+    /// broken from the native side - the text is there, the narration follows,
+    /// the taps work - it simply has no paragraph spacing, no side margins and
+    /// no end-of-chapter space, and nothing ever says so. This checks every
+    /// loaded chapter and reports only the ones that are wrong, so the next one
+    /// of these shows up in the log instead of being guessed at.
+    func emitSpreadHealthReport(_ tag: String) {
+        let webViews = spreadWebViews()
+        guard !webViews.isEmpty else { return }
+
+        let probe = """
+            (function () {
+                const st = globalThis.storyteller;
+                const scroller = document.scrollingElement || document.documentElement;
+                const spacer = document.getElementById('storyteller-end-spacer');
+                const rootStyle = getComputedStyle(document.documentElement);
+                let paraMargin = null;
+                let paraAlign = null;
+                let paraIndent = null;
+                try {
+                    let para = null;
+                    const selector = (st && st.paragraphSelector) || 'p';
+                    for (const node of document.querySelectorAll(selector)) {
+                        if (node.textContent.trim().length > 60) { para = node; break; }
+                    }
+                    if (para) {
+                        const style = getComputedStyle(para);
+                        paraMargin = style.marginTop;
+                        paraAlign = style.textAlign;
+                        paraIndent = style.textIndent;
+                    }
+                } catch (error) {}
+                return JSON.stringify({
+                    doc: (location.pathname || '').split('/').pop(),
+                    hasScript: !!st,
+                    ranToEnd: !!(st && st.scriptReachedEnd),
+                    scriptError: globalThis.__stScriptError || null,
+                    paraStyleEl: !!document.getElementById('storyteller-para-spacing'),
+                    marginStyleEl: !!document.getElementById('storyteller-side-margins'),
+                    varSpacing: rootStyle.getPropertyValue('--st-para-spacing').trim(),
+                    varAlign: rootStyle.getPropertyValue('--st-text-align').trim(),
+                    varPadLeft: rootStyle.getPropertyValue('--st-padding-left').trim(),
+                    paraMargin: paraMargin,
+                    paraAlign: paraAlign,
+                    paraIndent: paraIndent,
+                    spacerHeight: spacer ? (spacer.style.height || '0px') : 'absent',
+                    scrollHeight: scroller.scrollHeight,
+                    innerHeight: window.innerHeight,
+                    scrollMode: (document.documentElement.getAttribute('style') || '').includes('readium-scroll-on')
+                });
+            })();
+        """
+
+        Task { @MainActor in
+            var broken: [String] = []
+            for webView in webViews {
+                guard
+                    let result = try? await webView.evaluateJavaScript(probe),
+                    let json = result as? String,
+                    let data = json.data(using: .utf8),
+                    let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                else { continue }
+
+                // A spread still loading has no script of ours yet, which is not
+                // a fault - only one that ran and stopped short is.
+                let hasScript = report["hasScript"] as? Bool ?? false
+                let ranToEnd = report["ranToEnd"] as? Bool ?? false
+                guard hasScript, !ranToEnd else { continue }
+                broken.append(json)
+            }
+
+            guard !broken.isEmpty else { return }
+            self.onDebug([
+                "tag": tag,
+                "report": "[" + broken.joined(separator: ",") + "]"
+            ])
+        }
+    }
+
+    /// Every web view Readium currently holds, not just the one on screen.
+    ///
+    /// `EPUBNavigatorViewController.evaluateJavaScript` only ever reaches
+    /// `paginationView.currentView`. Readium builds the neighbouring chapters
+    /// ahead of time and keeps them alive as long as the reader stays nearby, so
+    /// a chapter built before a setting changed keeps the value it was stamped
+    /// with - and going back to it shows the old paragraph spacing, the old
+    /// margins, the old end-of-chapter space, with no way to get them back short
+    /// of touching the setting while that chapter is the one on screen. Anything
+    /// that has to hold for the whole book is pushed to all of them.
+    func spreadWebViews() -> [WKWebView] {
+        guard let navigator = navigator else { return [] }
+        return EPUBView.webViews(in: navigator.view)
+    }
+
+    static func webViews(in view: UIView) -> [WKWebView] {
+        var found: [WKWebView] = []
+        if let webView = view as? WKWebView { return [webView] }
+        for sub in view.subviews { found.append(contentsOf: webViews(in: sub)) }
+        return found
+    }
+
+    /// Runs a script in every loaded chapter. The scripts sent this way have to
+    /// stand a document that isn't ready yet - a spread view still loading has no
+    /// `storyteller` object - so they all guard for it.
+    func evaluateInAllSpreads(_ script: String) {
+        for webView in spreadWebViews() {
+            webView.evaluateJavaScript(script) { _, _ in }
+        }
+    }
+
     func setCssVar(_ name: String, _ value: String) {
-        guard let epubNav = navigator else {
-            return
-        }
-        Task {
-            await epubNav.evaluateJavaScript("""
-                (function() {
-                    document.documentElement.style.setProperty('\(name)', '\(value)')
-                })();
-            """)
-        }
+        evaluateInAllSpreads("""
+            (function() {
+                document.documentElement.style.setProperty('\(name)', '\(value)')
+            })();
+        """)
     }
 
     private func propLocatorVisibility(
@@ -832,12 +953,12 @@ class EPUBView: ExpoView {
     /// once, when they're applied, so anything that reflows the document
     /// underneath them - paragraph spacing especially - leaves them behind.
     func relayoutDecorations() {
-        guard let epubNav = navigator else { return }
+        guard navigator != nil else { return }
 
-        Task {
+        Task { @MainActor in
             // The CSS variable lands on the document a moment after it's set.
             try? await Task.sleep(nanoseconds: 200_000_000)
-            await epubNav.evaluateJavaScript("""
+            evaluateInAllSpreads("""
                 (function() {
                     if (!globalThis.storyteller || !storyteller.relayoutDecorations) return false;
                     storyteller.relayoutDecorations();
@@ -1369,10 +1490,22 @@ extension EPUBView: EPUBNavigatorDelegate {
     /// Readium only recomputes the inset when its own settings change, and the
     /// toolbar is measured after the first spread is built, so push the new value
     /// onto the spreads that already exist.
+    ///
+    /// Only onto the web views' own scroll views. Readium lays the chapters out
+    /// inside a `PaginationView`, which is itself a scroll view, and that one is
+    /// found first by any search through the hierarchy. Giving *it* a top inset
+    /// pushes every chapter down as a block: the text starts a toolbar's height
+    /// below the toolbar, and the top of it is cut off by the edge of the view.
+    /// It also sticks, since nothing else ever writes that inset back.
+    ///
+    /// In paged mode Readium reserves the space by moving the web view instead
+    /// (`EPUBReflowableSpreadView.updateContentInset`) and keeps the inset at
+    /// zero, so writing one here would count the toolbar twice.
     func applyTopContentInset() {
-        guard let navigator = navigator else { return }
+        guard props?.scrollMode == true else { return }
         let top = CGFloat(props?.marginTop ?? 0)
-        for scrollView in EPUBView.scrollViews(in: navigator.view) {
+        for webView in spreadWebViews() {
+            let scrollView = webView.scrollView
             guard scrollView.contentInset.top != top else { continue }
             let wasAtTop = scrollView.contentOffset.y <= -scrollView.contentInset.top + 1
             scrollView.contentInset.top = top
@@ -1380,13 +1513,6 @@ extension EPUBView: EPUBNavigatorDelegate {
                 scrollView.contentOffset.y = -top
             }
         }
-    }
-
-    static func scrollViews(in view: UIView) -> [UIScrollView] {
-        var found: [UIScrollView] = []
-        if let scrollView = view as? UIScrollView { found.append(scrollView) }
-        for sub in view.subviews { found.append(contentsOf: scrollViews(in: sub)) }
-        return found
     }
 
     /// The selection itself is reported from the injected script, on every
@@ -1410,6 +1536,14 @@ extension EPUBView: EPUBNavigatorDelegate {
 
         let scriptSource = """
             globalThis.storyteller = {};
+            // One throw anywhere below and every statement after it is silently
+            // gone from this document - no paragraph spacing, no margins, no
+            // end-of-chapter spacer - while the reader sees only a chapter that
+            // looks wrong. WebKit strips a user script's uncaught errors to
+            // "Script error." with no line, so catch it here where the object
+            // still carries its message and stack, and let `spreadHealthReport`
+            // surface it.
+            try {
             storyteller.doubleClickTimeout = null;
             storyteller.touchMoved = false;
 
@@ -1957,10 +2091,24 @@ extension EPUBView: EPUBNavigatorDelegate {
                 };
             }
 
-            storyteller.fragmentIds = \(jsFragmentsArray);
-            storyteller.fragmentIds.map((id) => document.getElementById(id)).forEach((element) => {
-                storyteller.observer.observe(element)
-            })
+            // The fragments stamped here are the ones for the chapter the reader
+            // is on, and this script runs in every web view Readium builds -
+            // including the neighbouring chapters it prepares ahead of time,
+            // whose documents hold none of these ids. `getElementById` gives back
+            // null for each of them, and `observe(null)` throws: everything below
+            // this line - the paragraph spacing rule, the side margins, the
+            // end-of-chapter spacer - would never be defined in those documents.
+            // `locationDidChange` re-stamps the right fragments once a chapter is
+            // actually shown, so dropping the misses here costs nothing.
+            storyteller.observeFragments = function observeFragments(ids) {
+                storyteller.fragmentIds = ids;
+                for (const id of ids) {
+                    const element = document.getElementById(id);
+                    if (element) storyteller.observer.observe(element);
+                }
+            }
+
+            storyteller.observeFragments(\(jsFragmentsArray));
 
             storyteller.getFragmentPageProportion = function getFragmentPageProportion(fragmentId) {
                 const element = document.getElementById(fragmentId);
@@ -2421,6 +2569,12 @@ extension EPUBView: EPUBNavigatorDelegate {
             } catch (error) {
                 storyteller.decorationRedrawError = String(error);
             }
+
+            storyteller.scriptReachedEnd = true;
+            } catch (error) {
+                globalThis.__stScriptError = String(error) +
+                    ' || ' + String((error && error.stack) || '').split('\\n').slice(0, 3).join(' <- ');
+            }
         """
 
         userContentController.addUserScript(WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -2454,12 +2608,16 @@ extension EPUBView: EPUBNavigatorDelegate {
 
 
                 await navigator.evaluateJavaScript("""
-                storyteller.fragmentIds = \(jsFragmentsArray);
-                storyteller.fragmentIds.map((id) => document.getElementById(id)).forEach((element) => {
-                    storyteller.observer.observe(element)
-                });
+                if (globalThis.storyteller && storyteller.observeFragments) {
+                    storyteller.observeFragments(\(jsFragmentsArray));
+                }
             """)
                 applyReadingStyleVars()
+                // Only speaks up when a chapter came out broken.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    self.emitSpreadHealthReport("chapter-changed")
+                }
                 if props!.isPlaying, props!.locator?.href == locator.href, let propLocator = props!.locator {
                     applyReadaloudDecoration(locator: propLocator)
                 }

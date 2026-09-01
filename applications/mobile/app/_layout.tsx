@@ -16,6 +16,7 @@ import { Uniwind } from "uniwind"
 import { StorytellerProvider } from "@/components/StorytellerProvider"
 import { PortalHost } from "@/components/ui/portal-context"
 import "@/global.css"
+import { lockFontScale } from "@/lib/lockFontScale"
 import { logger } from "@/logger"
 import { store } from "@/store/store"
 import { registerBackgroundTaskAsync } from "@/tasks/backgroundTaskSyncPositions"
@@ -39,6 +40,10 @@ export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
   initialRouteName: "index",
 }
+
+// The reader's layout is designed at a fixed scale; iOS "Larger Text" must not
+// stretch it. Runs before the first render so nothing is ever measured scaled.
+lockFontScale()
 
 registerBackgroundTaskAsync()
 
