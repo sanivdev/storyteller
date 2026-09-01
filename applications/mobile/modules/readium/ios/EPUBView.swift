@@ -526,7 +526,13 @@ class EPUBView: ExpoView {
                 oldFragment: oldFragment
             )
         } else {
-            clearReadaloudDecoration()        }
+            clearReadaloudDecoration()
+            // Nothing is being narrated any more, so a recentering still waiting on
+            // the cooldown would yank the page for no reason.
+            if oldProps?.isPlaying == true {
+                cancelPendingRecenter()
+            }
+        }
 
         if props!.highlights != oldProps?.highlights {
             decorateHighlights()
@@ -855,6 +861,21 @@ class EPUBView: ExpoView {
         navigator?.apply(decorations: [], in: "overlay")
     }
 
+    /// Drops a recentering that was postponed by the reader's own scrolling.
+    func cancelPendingRecenter() {
+        guard let navigator else { return }
+
+        Task {
+            _ = await navigator.evaluateJavaScript("""
+                (function() {
+                    if (!globalThis.storyteller || !storyteller.cancelPendingRecenter) return false;
+                    storyteller.cancelPendingRecenter();
+                    return true;
+                })();
+            """)
+        }
+    }
+
     /// - Parameter respectUserScroll: when true, the scroll is skipped if the
     ///   reader has scrolled in the last few seconds, so following the narration
     ///   doesn't fight their own scrolling.
@@ -922,7 +943,7 @@ class EPUBView: ExpoView {
                 if (Math.abs(targetScrollTop - scroller.scrollTop) < 1) return false;
 
                 if (globalThis.storyteller && storyteller.beginProgrammaticScroll) {
-                    storyteller.beginProgrammaticScroll();
+                    storyteller.beginProgrammaticScroll(targetScrollTop);
                 }
 
                 try {
@@ -1247,17 +1268,24 @@ extension EPUBView: EPUBNavigatorDelegate {
             // scrolls, so their scroll isn't fought over.
             storyteller.userScrollCooldown = 8000;
 
-            // Text held under a selection: the reader is looking a word up, copying
-            // a line or placing a highlight. Scrolling the page out from under the
-            // selection handles is the same fight as scrolling under their thumb,
-            // so the recentering waits for as long as the selection stands.
-            storyteller.hasSelection = false;
-
             // Scrolls we start ourselves (following the narration, jumping to a
             // double tapped sentence) aren't the reader dragging the page, so they
             // must not be reported as scrolling.
-            storyteller.beginProgrammaticScroll = function beginProgrammaticScroll() {
+            storyteller.programmaticScrollTarget = null;
+            storyteller.programmaticScrollDeadline = 0;
+
+            storyteller.beginProgrammaticScroll = function beginProgrammaticScroll(target) {
+                storyteller.programmaticScrollTarget = typeof target === 'number' ? target : null;
+                storyteller.programmaticScrollDeadline = Date.now() + 3000;
                 storyteller.suppressScrollUntil = Date.now() + 1200;
+            }
+
+            // The reader taking the page over ends the previous animation's claim
+            // on the scroll events still to come.
+            storyteller.endProgrammaticScroll = function endProgrammaticScroll() {
+                storyteller.programmaticScrollTarget = null;
+                storyteller.programmaticScrollDeadline = 0;
+                storyteller.suppressScrollUntil = 0;
             }
 
             storyteller.handleScroll = () => {
@@ -1269,7 +1297,26 @@ extension EPUBView: EPUBNavigatorDelegate {
                     return;
                 }
 
-                if (Date.now() < storyteller.suppressScrollUntil) {
+                const now = Date.now();
+
+                // A smooth scroll over a long distance easily outlasts any fixed
+                // window, and its tail then reads as the reader scrolling: the
+                // cooldown re-arms itself and the narration never recenters again.
+                // Follow the animation to its target instead of timing it.
+                if (storyteller.programmaticScrollTarget !== null) {
+                    const settled = Math.abs(y - storyteller.programmaticScrollTarget) <= 2 ||
+                        y === storyteller.lastScrollY ||
+                        now > storyteller.programmaticScrollDeadline;
+                    if (settled) {
+                        storyteller.endProgrammaticScroll();
+                    } else {
+                        storyteller.suppressScrollUntil = now + 250;
+                    }
+                    storyteller.lastScrollY = y;
+                    return;
+                }
+
+                if (now < storyteller.suppressScrollUntil) {
                     storyteller.lastScrollY = y;
                     return;
                 }
@@ -1286,7 +1333,6 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // Report every gesture, not just changes of direction: scrolling down
                 // twice in a row has to hide the player both times.
                 const direction = delta > 0 ? 'down' : 'up';
-                const now = Date.now();
                 if (direction === storyteller.scrollDirection && now - storyteller.lastScrollEmit < 300) return;
 
                 storyteller.scrollDirection = direction;
@@ -1299,21 +1345,12 @@ extension EPUBView: EPUBNavigatorDelegate {
             // A drag counts as scrolling from the first move, before the scroll
             // events (and their momentum tail) arrive.
             document.addEventListener('touchmove', () => {
+                storyteller.endProgrammaticScroll();
                 storyteller.lastUserScrollAt = Date.now();
             }, { passive: true });
 
             document.addEventListener('selectionchange', () => {
-                const collapsed = document.getSelection().isCollapsed;
-
-                // Letting go of a selection restarts the cooldown rather than
-                // handing the page straight back to the narration: the reader has
-                // just dismissed a menu, and a jump right then reads as a glitch.
-                if (storyteller.hasSelection && collapsed) {
-                    storyteller.lastUserScrollAt = Date.now();
-                }
-                storyteller.hasSelection = !collapsed;
-
-                if (collapsed) {
+                if (document.getSelection().isCollapsed) {
                     window.webkit.messageHandlers.storytellerSelectionCleared.postMessage(null);
                 }
             });
@@ -1393,7 +1430,6 @@ extension EPUBView: EPUBNavigatorDelegate {
             storyteller.notifyInitialLocatorReady(\(initialLocatorHref));
 
             storyteller.isUserScrolling = function isUserScrolling() {
-                if (storyteller.hasSelection) return true;
                 return Date.now() - storyteller.lastUserScrollAt < storyteller.userScrollCooldown;
             }
 
@@ -1418,9 +1454,61 @@ extension EPUBView: EPUBNavigatorDelegate {
                 return top + ((bottom - top) / 2);
             }
 
+            // A recentering the cooldown turns away leaves the narrated sentence
+            // wherever it was, and nothing brings it back until the *next* sentence
+            // starts - a whole sentence of drift, or none at all if the reader keeps
+            // nudging the page. Remember what we couldn't reach and retry it the
+            // moment the cooldown lapses.
+            storyteller.pendingRecenterId = null;
+            storyteller.pendingRecenterTimeout = null;
+
+            storyteller.cancelPendingRecenter = function cancelPendingRecenter() {
+                storyteller.pendingRecenterId = null;
+                if (storyteller.pendingRecenterTimeout) {
+                    clearTimeout(storyteller.pendingRecenterTimeout);
+                    storyteller.pendingRecenterTimeout = null;
+                }
+            }
+
+            storyteller.scheduleRecenter = function scheduleRecenter(id) {
+                if (!id) return;
+
+                storyteller.pendingRecenterId = id;
+                if (storyteller.pendingRecenterTimeout) {
+                    clearTimeout(storyteller.pendingRecenterTimeout);
+                }
+
+                const wait = Math.max(
+                    50,
+                    storyteller.lastUserScrollAt + storyteller.userScrollCooldown - Date.now()
+                );
+                storyteller.pendingRecenterTimeout = setTimeout(() => {
+                    storyteller.pendingRecenterTimeout = null;
+
+                    const pendingId = storyteller.pendingRecenterId;
+                    if (!pendingId) return;
+
+                    // The reader scrolled again while we waited: the cooldown moved,
+                    // so wait it out from where it now ends.
+                    if (storyteller.isUserScrolling()) {
+                        storyteller.scheduleRecenter(pendingId);
+                        return;
+                    }
+
+                    storyteller.pendingRecenterId = null;
+                    storyteller.scrollElementIntoView(document.getElementById(pendingId), false);
+                }, wait);
+            }
+
             storyteller.scrollElementIntoView = function scrollElementIntoView(element, respectUserScroll) {
                 if (!element) return false;
-                if (respectUserScroll && storyteller.isUserScrolling()) return false;
+                if (respectUserScroll && storyteller.isUserScrolling()) {
+                    storyteller.scheduleRecenter(element.id);
+                    return false;
+                }
+
+                // Whatever we were waiting to come back to, this is newer.
+                storyteller.cancelPendingRecenter();
 
                 const elementCenter = storyteller.elementCenter(element);
                 if (elementCenter === null) return false;
@@ -1440,7 +1528,7 @@ extension EPUBView: EPUBNavigatorDelegate {
 
                 if (Math.abs(targetScrollTop - scroller.scrollTop) < 1) return false;
 
-                storyteller.beginProgrammaticScroll();
+                storyteller.beginProgrammaticScroll(targetScrollTop);
 
                 try {
                     scroller.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
