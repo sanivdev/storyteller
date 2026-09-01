@@ -124,6 +124,40 @@ export default function Settings() {
           </View>
         </View>
         <View className="mt-8">
+          <Text variant="h2">Narration Recentering</Text>
+          <Text variant="p" className="text-sm">
+            While the narration plays, the text recentres itself on the sentence
+            being read. Scrolling the page yourself puts that on hold, so it
+            doesn't pull the page away while you read ahead. This is how long it
+            waits after your last gesture.
+          </Text>
+          <View className="my-3 w-full gap-2">
+            <View className="w-full flex-row items-center justify-between gap-4">
+              <Text maxFontSizeMultiplier={1} className="text-lg">
+                Delay
+              </Text>
+              <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
+                {preferences.narrationRecenterDelay}s
+              </Text>
+            </View>
+            <Slider
+              accessibilityLabel="Narration recentering delay"
+              className="w-full"
+              start={1}
+              stop={60}
+              step={1}
+              value={preferences.narrationRecenterDelay}
+              onValueChange={(value) => {
+                updatePreference({
+                  name: "narrationRecenterDelay",
+                  // Whole seconds: the slider hands back floats.
+                  value: Math.round(value),
+                })
+              }}
+            />
+          </View>
+        </View>
+        <View className="mt-8">
           <Text variant="h2">Automatic Rewind</Text>
           <Text variant="p" className="text-sm">
             Storyteller can automatically rewind a few seconds after long breaks

@@ -117,6 +117,22 @@ export function Epub({ book, format, locator }: Props) {
     (state) => state.bookshelf.pendingHighlightScroll,
   )
 
+  // The narration stops moving the page for a few seconds after the reader
+  // scrolls, chapter changes included. A chapter picked in the table of
+  // contents, or a search result, has to go through that pause - and start a
+  // new one, or the next sentence would take the reader straight back out of
+  // the chapter they just chose.
+  const readerNavigationRequest = useAppSelector(
+    (state) => state.bookshelf.readerNavigationRequest,
+  )
+
+  useEffect(() => {
+    if (!readerNavigationRequest) return
+    void epubViewRef.current?.noteReaderNavigationRequest(
+      readerNavigationRequest.href,
+    )
+  }, [readerNavigationRequest])
+
   // Navigating to a highlight's locator only brings its part of the book on
   // screen. The highlight itself is only drawn once its chapter is laid out, so
   // keep asking for it until it is there.
@@ -364,6 +380,10 @@ export function Epub({ book, format, locator }: Props) {
           paragraphSpacing={
             preferences?.typography?.paragraphSpacing ??
             defaultPreferences.typography.paragraphSpacing
+          }
+          narrationRecenterDelay={
+            preferences?.narrationRecenterDelay ??
+            defaultPreferences.narrationRecenterDelay
           }
           textAlign={preferences?.typography?.alignment}
           hyphenation={

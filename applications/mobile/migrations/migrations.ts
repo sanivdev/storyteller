@@ -49,6 +49,10 @@ import {
   down as insertSkipIntervalsPreferenceDown,
   up as insertSkipIntervalsPreferenceUp,
 } from "./1788220800000_insert_skip_intervals_preference"
+import {
+  down as insertNarrationRecenterDelayPreferenceDown,
+  up as insertNarrationRecenterDelayPreferenceUp,
+} from "./1788307200000_insert_narration_recenter_delay_preference"
 
 export const migrations = {
   "1757893743063_init": {
@@ -104,5 +108,9 @@ export const migrations = {
   "1788220800000_insert_skip_intervals_preference": {
     up: insertSkipIntervalsPreferenceUp,
     down: insertSkipIntervalsPreferenceDown,
+  },
+  "1788307200000_insert_narration_recenter_delay_preference": {
+    up: insertNarrationRecenterDelayPreferenceUp,
+    down: insertNarrationRecenterDelayPreferenceDown,
   },
 }

@@ -256,6 +256,11 @@ export type EPUBViewProps = {
   readaloudColor?: string | undefined
   readaloudDecoratorStyle?: ReadaloudDecoratorStyle | undefined
   scrollMode?: boolean | undefined
+  /**
+   * How long the narration waits, in seconds, before recentring the text on the
+   * sentence being read - counted from the reader's last gesture.
+   */
+  narrationRecenterDelay?: number | undefined
   customFonts?: CustomFont[] | undefined
   marginLeft?: number | undefined
   marginRight?: number | undefined
@@ -330,6 +335,12 @@ export type EPUBViewRef = {
     fragmentId: string,
   ) => Promise<FragmentPageProportion | null>
   setNavigationTapsSuppressed: (suppressed: boolean) => Promise<void>
+  /**
+   * Announces a chapter the reader asked for - from the table of contents, or
+   * a search result. It goes through even while the narration recentering is
+   * paused, and nothing else moves the page until it has.
+   */
+  noteReaderNavigationRequest: (href: string) => Promise<void>
   getPreviewPassage: () => Promise<string | null>
   /**
    * The current selection and every highlight drawn on the current chapter,

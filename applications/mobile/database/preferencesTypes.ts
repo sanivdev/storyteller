@@ -67,6 +67,7 @@ export const defaultPreferences: Preferences = {
     rewind: 15,
     forward: 30,
   },
+  narrationRecenterDelay: 8,
   logLevel: "info",
 }
 
@@ -155,6 +156,13 @@ export interface Preferences {
   hideStatusbar: HideStatusbarPreferences
   automaticRewind: AutomaticRewindPreferences
   skipIntervals: SkipIntervalPreferences
+  /**
+   * How long the narration waits, in seconds, before recentring the text on the
+   * sentence being read - counted from the reader's last gesture. It keeps the
+   * page from being pulled away from a reader who is reading on their own, and
+   * it covers chapter changes too.
+   */
+  narrationRecenterDelay: number
   logLevel: "debug" | "info" | "error"
   floatingToolbar: boolean
 }

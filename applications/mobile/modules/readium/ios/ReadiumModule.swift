@@ -216,6 +216,15 @@ public class ReadiumModule: Module {
                 view.navigationTapsSuppressed = suppressed
             }
 
+            /// The reader asking to be taken somewhere - a chapter from the
+            /// table of contents, a search result. It outranks the cooldown
+            /// that keeps the narration from moving the page under them, and
+            /// then starts a fresh one: the chapter they picked is theirs, the
+            /// same way a chapter they scrolled to is.
+            AsyncFunction("noteReaderNavigationRequest") { (view: EPUBView, href: String) in
+                view.noteReaderNavigationRequest(href: href)
+            }
+
             AsyncFunction("goForward") { (view: EPUBView) in
                 await view.navigator?.goForward(options: .animated)
             }
@@ -331,6 +340,10 @@ public class ReadiumModule: Module {
 
             Prop("paragraphSpacing") { (view: EPUBView, prop: Double) in
                 view.pendingProps.paragraphSpacing = prop
+            }
+
+            Prop("narrationRecenterDelay") { (view: EPUBView, prop: Double) in
+                view.pendingProps.narrationRecenterDelay = prop
             }
 
             Prop("textAlign") { (view: EPUBView, prop: String) in

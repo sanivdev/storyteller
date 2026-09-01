@@ -33,6 +33,7 @@ struct Props {
     var fontFamily: FontFamily?
     var lineHeight: Double?
     var paragraphSpacing: Double?
+    var narrationRecenterDelay: Double?
     var fontSize: Double?
     var textAlign: TextAlignment?
     var hyphenation: Bool?
@@ -57,6 +58,7 @@ struct FinalizedProps {
     var fontFamily: FontFamily
     var lineHeight: Double
     var paragraphSpacing: Double
+    var narrationRecenterDelay: Double
     var fontSize: Double
     var textAlign: TextAlignment
     var hyphenation: Bool
@@ -66,6 +68,15 @@ struct FinalizedProps {
     var marginTop: Int
     var marginBottom: Int
     var scrollMode: Bool
+}
+
+enum ReaderNavigationVerdict {
+    /// The chapter the reader picked: it moves the page, cooldown or not.
+    case allow
+    /// Something else, while their request is still outstanding: it waits.
+    case block
+    /// No request outstanding; the usual rules apply.
+    case none
 }
 
 private struct EPUBLayoutChange {
@@ -211,6 +222,22 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
             return false
         }
 
+        switch view.readerNavigationVerdict(for: locator) {
+        case .allow:
+            break
+        case .block:
+            return false
+        case .none:
+            // Crossing into another chapter is the one recentering that moves
+            // the page without asking the script, so the cooldown has to be
+            // checked here too. Without it, a reader who has read on ahead of
+            // the narration is thrown back to the audio at the very next
+            // sentence - the cooldown held inside a chapter and nowhere else.
+            if change.finalProps.isPlaying, view.isUserScrolling {
+                return false
+            }
+        }
+
         return locator.href != currentLocation?.href
     }
 
@@ -321,6 +348,98 @@ class EPUBView: ExpoView {
 
 
     private var changingResource = false
+
+    /// When the reader last moved the page themselves.
+    ///
+    /// The cooldown that stops the narration from fighting a reader who is
+    /// scrolling used to live only in the injected script - so it died with the
+    /// document. Reading on into another chapter handed the narration a brand
+    /// new page with `lastUserScrollAt = 0`, and the very next sentence dragged
+    /// the reader back to the audio. The view outlives every web view, so the
+    /// timestamp belongs here, and the script syncs itself from it.
+    private var lastUserScrollAt: Date = .distantPast
+
+    /// Used until the reader's setting arrives, and whenever it can't be read.
+    static let defaultUserScrollCooldown: TimeInterval = 8
+
+    /// The reader's own delay, from the general settings.
+    var userScrollCooldown: TimeInterval {
+        props?.narrationRecenterDelay ?? EPUBView.defaultUserScrollCooldown
+    }
+
+    /// Taps arriving while we move the page for the reader aren't the reader
+    /// asking for anything. A forced chapter change happens under their finger:
+    /// the touch it interrupts must not come back as a tap on the text and
+    /// bring the hidden player back with it.
+    private var suppressTapsUntil: Date = .distantPast
+
+    var isUserScrolling: Bool {
+        Date().timeIntervalSince(lastUserScrollAt) < userScrollCooldown
+    }
+
+    var tapsAreSuppressed: Bool {
+        Date() < suppressTapsUntil
+    }
+
+    /// How long ago the reader last scrolled, in milliseconds, for the script to
+    /// line its own clock up with ours. Capped so a reader who never scrolled
+    /// doesn't hand the script a nonsense number.
+    var userScrollElapsedMilliseconds: Int {
+        let elapsed = Date().timeIntervalSince(lastUserScrollAt)
+        return Int(min(elapsed, userScrollCooldown * 2) * 1000)
+    }
+
+    func noteUserScroll() {
+        lastUserScrollAt = Date()
+    }
+
+    /// The chapter the reader asked to be taken to from a sheet, and how long
+    /// we'll wait for it. The request is named by its href because the
+    /// narration keeps sending locators of its own the whole time: whichever
+    /// arrives first, only the chapter they picked may move the page.
+    private var readerNavigationRequest: (href: String, until: Date)?
+
+    func noteReaderNavigationRequest(href: String) {
+        readerNavigationRequest = (href, Date().addingTimeInterval(3))
+        // Their own scrolling must not turn their own request away.
+        lastUserScrollAt = .distantPast
+    }
+
+    /// Whether this locator is the one the reader asked for, one the narration
+    /// is trying to slip in ahead of it, or neither.
+    ///
+    /// Taking the request also starts the cooldown: the chapter they chose is
+    /// theirs for as long as a chapter they'd scrolled to would be. Without
+    /// that, the very next sentence took them straight back.
+    func readerNavigationVerdict(for locator: Locator) -> ReaderNavigationVerdict {
+        guard let request = readerNavigationRequest else { return .none }
+
+        guard Date() < request.until else {
+            readerNavigationRequest = nil
+            return .none
+        }
+
+        guard EPUBView.hrefsMatch(locator.href.string, request.href) else {
+            return .block
+        }
+
+        readerNavigationRequest = nil
+        lastUserScrollAt = Date()
+        return .allow
+    }
+
+    /// The href travels to the database and back before it returns as a prop,
+    /// so compare it forgivingly: a differing prefix is still the same chapter.
+    private static func hrefsMatch(_ lhs: String, _ rhs: String) -> Bool {
+        lhs == rhs || lhs.hasSuffix(rhs) || rhs.hasSuffix(lhs)
+    }
+
+    /// A double tap is the reader asking to be taken somewhere: it ends the
+    /// cooldown rather than waiting it out.
+    func clearUserScroll() {
+        lastUserScrollAt = .distantPast
+    }
+
     private var lastEmittedLocator: Locator?
     private let pagedLayoutBehavior = PagedEPUBLayoutBehavior()
     private let scrollLayoutBehavior = ScrollEPUBLayoutBehavior()
@@ -444,6 +563,7 @@ class EPUBView: ExpoView {
             fontFamily: pendingProps.fontFamily ?? oldProps?.fontFamily ?? FontFamily(rawValue: "Literata"),
             lineHeight: pendingProps.lineHeight ?? oldProps?.lineHeight ?? 1.4,
             paragraphSpacing: pendingProps.paragraphSpacing ?? oldProps?.paragraphSpacing ?? 0.5,
+            narrationRecenterDelay: pendingProps.narrationRecenterDelay ?? oldProps?.narrationRecenterDelay ?? EPUBView.defaultUserScrollCooldown,
             fontSize: pendingProps.fontSize ?? oldProps?.fontSize ?? 1.0,
             textAlign: pendingProps.textAlign ?? oldProps?.textAlign ?? TextAlignment.justify,
             hyphenation: pendingProps.hyphenation ?? oldProps?.hyphenation ?? true,
@@ -505,6 +625,10 @@ class EPUBView: ExpoView {
 
         if finalProps.marginBottom != oldProps?.marginBottom {
             setCssVar("--st-padding-bottom", "\(finalProps.marginBottom)px")
+        }
+
+        if finalProps.narrationRecenterDelay != oldProps?.narrationRecenterDelay {
+            applyUserScrollCooldown()
         }
 
         if finalProps.paragraphSpacing != oldProps?.paragraphSpacing {
@@ -842,6 +966,19 @@ class EPUBView: ExpoView {
         }
     }
 
+    /// The reader's delay, pushed to the chapters already built. The value is
+    /// stamped into the script of every chapter built from now on, but Readium
+    /// keeps the neighbouring chapters in memory: they would keep the old one.
+    func applyUserScrollCooldown() {
+        evaluateInAllSpreads("""
+            (function() {
+                if (!globalThis.storyteller) return false;
+                storyteller.userScrollCooldown = \(Int(userScrollCooldown * 1000));
+                return true;
+            })();
+        """)
+    }
+
     func setCssVar(_ name: String, _ value: String) {
         evaluateInAllSpreads("""
             (function() {
@@ -940,6 +1077,10 @@ class EPUBView: ExpoView {
     func go(locator: Locator, scrollAfterNavigation: Bool = false) {
         if locator.href != navigator?.currentLocation?.href {
             changingResource = true
+            // The page is about to move a whole chapter under the reader, and
+            // the transition plus the scroll that follows it run for about a
+            // second. A tap reported during that isn't a tap on the text.
+            suppressTapsUntil = Date().addingTimeInterval(1)
         }
         Task {
             _ = await self.navigator!.go(to: locator, options: .animated)
@@ -1246,9 +1387,20 @@ class EPUBView: ExpoView {
             return
         }
 
+        // This document may have been built after the reader's last scroll -
+        // reading on into the next chapter makes a new one - so its own
+        // `lastUserScrollAt` would say nobody has ever touched the page.
+        let elapsed = userScrollElapsedMilliseconds
+
         _ = await navigator?.evaluateJavaScript("""
             (function() {
                 if (!globalThis.storyteller || !storyteller.scrollElementIntoView) return false;
+                if (\(respectUserScroll)) {
+                    storyteller.lastUserScrollAt = Math.max(
+                        storyteller.lastUserScrollAt,
+                        Date.now() - \(elapsed)
+                    );
+                }
                 const element = document.getElementById(\(idJson));
                 return storyteller.scrollElementIntoView(element, \(respectUserScroll));
             })();
@@ -1485,10 +1637,20 @@ extension EPUBView: UIGestureRecognizerDelegate {
 
 extension EPUBView: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) -> Void {
+        // Handled before the task: it only stamps a date, and the cooldown it
+        // feeds is read synchronously when props change.
+        if message.name == "storytellerUserScroll" {
+            noteUserScroll()
+            return
+        }
+
         Task {
             switch message.name {
                 case "storytellerDoubleClick":
                     guard let fragment = message.body as? String else { return }
+                    // The script already cleared its own copy; ours has to go
+                    // with it, or the chapter change this asks for is refused.
+                    self.clearUserScroll()
                     guard let currentLocator = navigator?.currentLocation ?? props!.locator else { return }
 
                     guard let locator = try? await BookService.shared.getLocatorFor(bookId: props!.bookId, href: currentLocator.href.string, fragment: fragment) else {
@@ -1504,12 +1666,14 @@ extension EPUBView: WKScriptMessageHandler {
                           let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
                     onSelection(payload)
                 case "storytellerNavPrev":
+                    guard !self.tapsAreSuppressed else { return }
                     if self.navigationTapsSuppressed {
                         self.onMiddleTouch()
                     } else {
                         await self.layoutBehavior().goBackwardFromScript(on: self)
                     }
                 case "storytellerNavNext":
+                    guard !self.tapsAreSuppressed else { return }
                     if self.navigationTapsSuppressed {
                         self.onMiddleTouch()
                     } else {
@@ -1519,6 +1683,7 @@ extension EPUBView: WKScriptMessageHandler {
                     guard let direction = message.body as? String else { return }
                     self.onScroll(["direction": direction])
                 case "storytellerMiddleTouch":
+                    guard !self.tapsAreSuppressed else { return }
                     self.onMiddleTouch()
                 case "storytellerInitialLocatorReady":
                     await self.emitInitialCurrentLocatorIfReady()
@@ -1676,9 +1841,23 @@ extension EPUBView: EPUBNavigatorDelegate {
             storyteller.lastScrollEmit = 0;
             storyteller.suppressScrollUntil = 0;
             storyteller.lastUserScrollAt = 0;
+            storyteller.lastUserScrollPost = 0;
             // How long the narration stops recentering the text after the reader
-            // scrolls, so their scroll isn't fought over.
-            storyteller.userScrollCooldown = 8000;
+            // scrolls, so their scroll isn't fought over. The reader sets it;
+            // stamped here for chapters built later, and pushed to the ones
+            // already built whenever it changes.
+            storyteller.userScrollCooldown = \(Int(userScrollCooldown * 1000));
+
+            // This document dies with the chapter; the cooldown must not. The
+            // native view keeps the same timestamp, hands it back to whatever
+            // document comes next, and refuses to change chapter while it runs.
+            storyteller.noteUserScroll = function noteUserScroll() {
+                const now = Date.now();
+                storyteller.lastUserScrollAt = now;
+                if (now - storyteller.lastUserScrollPost < 200) return;
+                storyteller.lastUserScrollPost = now;
+                window.webkit.messageHandlers.storytellerUserScroll.postMessage(null);
+            }
 
             // Scrolls we start ourselves (following the narration, jumping to a
             // double tapped sentence) aren't the reader dragging the page, so they
@@ -1736,7 +1915,7 @@ extension EPUBView: EPUBNavigatorDelegate {
                 const delta = y - storyteller.lastScrollY;
                 // Anything the reader moves, however slight, pauses the recentering.
                 if (Math.abs(delta) >= 1) {
-                    storyteller.lastUserScrollAt = Date.now();
+                    storyteller.noteUserScroll();
                 }
                 if (Math.abs(delta) < 8) return;
 
@@ -1758,7 +1937,7 @@ extension EPUBView: EPUBNavigatorDelegate {
             // events (and their momentum tail) arrive.
             document.addEventListener('touchmove', () => {
                 storyteller.endProgrammaticScroll();
-                storyteller.lastUserScrollAt = Date.now();
+                storyteller.noteUserScroll();
             }, { passive: true });
 
             // ---------------------------------------------------------------
@@ -2704,6 +2883,7 @@ extension EPUBView: EPUBNavigatorDelegate {
         userContentController.add(self, name: "storytellerNavNext")
         userContentController.add(self, name: "storytellerMiddleTouch")
         userContentController.add(self, name: "storytellerScroll")
+        userContentController.add(self, name: "storytellerUserScroll")
         userContentController.add(self, name: "storytellerSelectionCleared")
         userContentController.add(self, name: "storytellerSelectionChanged")
         userContentController.add(self, name: "storytellerInitialLocatorReady")

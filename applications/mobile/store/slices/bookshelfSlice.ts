@@ -39,6 +39,13 @@ export type BookshelfState = {
   /// find the words. The reader component takes it from here and scrolls the
   /// highlight itself into view, once the chapter holding it is drawn.
   pendingHighlightScroll: { bookUuid: UUID; highlightUuid: UUID } | null
+  /// The last place the reader asked to be taken to from a sheet - a chapter in
+  /// the table of contents, a search result. The narration stops recentering
+  /// the text for a few seconds after the reader scrolls, and that pause also
+  /// holds back chapter changes; an explicit request has to go through it. The
+  /// href travels with it because the narration keeps sending locators of its
+  /// own meanwhile, and only the one the reader picked may move the page.
+  readerNavigationRequest: { href: string; timestamp: number } | null
   /// Where the reader is looking while the narration plays somewhere else. The
   /// native view only reports a locator during playback when the narrated
   /// sentence has left the screen, so a value here means the reader has walked
@@ -75,6 +82,7 @@ const initialState: BookshelfState = {
   footnoteContent: null,
   settingsPreviewPassage: null,
   pendingHighlightScroll: null,
+  readerNavigationRequest: null,
   readerLocatorWhilePlaying: null,
   readerScrolledWhilePlaying: false,
   exactReadingPositions: {},
@@ -258,6 +266,10 @@ export const bookshelfSlice = createSlice({
       state.pendingHighlightScroll = highlightUuid
         ? { bookUuid, highlightUuid }
         : null
+      state.readerNavigationRequest = {
+        href: action.payload.locator.href,
+        timestamp: action.payload.timestamp,
+      }
 
       if (!currentLocator) return
       state.returnToPositions[bookUuid] = { locator: currentLocator }

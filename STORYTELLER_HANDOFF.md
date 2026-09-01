@@ -708,6 +708,87 @@ forme, on attrape aussi ce que l'éditeur centre volontairement.
 
 Exclure alors ces blocs de l'alignement **et** de l'alinéa, mais pas de l'espacement.
 
+### Session du 2026-09-01 (nuit) — le cooldown mourait avec le chapitre, commité
+
+Symptôme du user : audio en cours, il lit en avance et passe dans le chapitre
+suivant ; là, la pause de 8 s ne joue plus du tout et il est rapatrié **dès la
+phrase suivante**. Accessoirement, la barre du bas masquée réapparaissait à ce
+rapatriement-là, alors qu'elle reste masquée pour un recentrage ordinaire.
+
+**Cause, et c'est la troisième fois que ce piège mord.** Le compte à rebours vivait
+dans `storyteller.lastUserScrollAt`, c'est-à-dire dans le **document** du chapitre.
+Readium construit une WebView par chapitre : lire en avant en fabrique une neuve, qui
+naît avec `lastUserScrollAt = 0`. Le cooldown n'était pas expiré, il n'avait jamais
+existé là.
+
+Et surtout, le retour au chapitre de l'audio ne passe **pas par le script** : c'est
+`ScrollEPUBLayoutBehavior.shouldNavigateToLocator` (Swift), qui compare les href et ne
+consultait aucun cooldown. Aucun des deux bouts ne protégeait ce cas.
+
+**La règle qui en sort, à tenir :** *tout état qui doit survivre à un changement de
+chapitre ne peut pas vivre dans le script injecté.* Déjà rencontré pour les variables
+CSS (session du 2026-08-31) et pour les fragments observés (session « la mise en page
+cassait chapitre par chapitre »). La vue native survit à toutes les WebViews : c'est là
+que va l'état.
+
+**Correctif.** `lastUserScrollAt` est désormais une `Date` sur `EPUBView`. Le script la
+lui signale (`storyteller.noteUserScroll()` → message `storytellerUserScroll`, au plus
+un toutes les 200 ms), le natif la lui **renvoie** avant chaque recentrage
+(`scrollFragmentIntoView` stampe `Date.now() - elapsed` dans le document, quel qu'il
+soit), et `shouldNavigateToLocator` refuse un changement de chapitre pendant la
+narration tant qu'elle court.
+
+#### Le piège de conception : ne pas *effacer* le cooldown pour laisser passer le lecteur
+
+Première version : choisir un chapitre dans le sommaire effaçait le cooldown pour que la
+navigation ne soit pas bloquée. Le user l'a fait tomber en un essai — **ça marchait s'il
+scrollait dans le chapitre choisi, pas s'il n'y touchait pas** : la navigation partait
+sans aucune protection, et la phrase suivante le ramenait.
+
+Une demande explicite doit donc **réarmer** le cooldown, pas le lever. Elle a maintenant
+un laissez-passer **nominatif** : le natif retient l'href demandé (3 s de validité,
+`readerNavigationRequest`), et tant qu'il est en attente, **seul ce chapitre-là** peut
+déplacer la page — un locator de narration qui arriverait entre-temps est refusé au lieu
+de passer devant. Au moment où la navigation demandée s'exécute, le cooldown redémarre.
+
+*Pourquoi l'href et pas un simple drapeau :* la narration envoie ses propres locators
+pendant tout le trajet (dispatch → base → RTK → prop). Un drapeau « une navigation
+autorisée » aurait été consommé par le mauvais, et le chapitre choisi aurait alors été
+refusé. Comparaison tolérante (`hrefsMatch` : égalité ou suffixe commun), l'href faisant
+un aller-retour par la base et par Readium.
+
+Le double-tap, lui, **efface** bien le cooldown (côté script *et* côté natif) : il
+demande un recentrage immédiat, pas un séjour.
+
+Chemin de la demande : `navItemPressed` (sommaire **et** résultats de recherche) →
+`bookshelf.readerNavigationRequest` → effet dans `Epub.tsx` →
+`noteReaderNavigationRequest(href)`.
+
+#### La barre du bas qui revenait
+
+Le mini-lecteur ne peut réapparaître que par un `onMiddleTouch`, donc par un **clic dans
+la WebView**. Le rapatriement déplace un chapitre entier sous le doigt du lecteur : le
+toucher interrompu ressortait en tap sur le texte. `go()` pose donc une fenêtre d'1 s
+(`suppressTapsUntil`) pendant laquelle les messages de tap sont ignorés.
+**Raisonné, pas mesuré** — je n'ai pas pu instrumenter le tap sur l'appareil ; vérifié
+par le user, mais si le symptôme revient, c'est cette hypothèse qu'il faut confirmer
+avant de la retoucher.
+
+#### Le délai est devenu un réglage
+
+Demande du user dans la foulée : **Réglages → Narration Recentering**, curseur *Delay*
+de 1 à 60 s, défaut 8, juste sous « Skip Intervals ». Préférence globale
+`narrationRecenterDelay` (migration `1788307200000_…`), descendue au natif en prop comme
+la typographie.
+
+Piège déjà connu, évité d'emblée : la valeur est stampée dans le script de chaque
+chapitre construit **et** repoussée dans les chapitres déjà en mémoire quand elle change
+(`applyUserScrollCooldown()` / `evaluateInAllSpreads`). Readium garde les voisins en
+mémoire : sans ça, ils gardent l'ancienne valeur.
+
+**Vérifié par le user sur son iPhone** : les trois scénarios (lecture en avance, barre du
+bas, sommaire sans y toucher) et le curseur.
+
 ### Bugs connus, en attente
 
 1. **Import de police personnalisée.** Symptôme (2026-08-30) : le sélecteur de
