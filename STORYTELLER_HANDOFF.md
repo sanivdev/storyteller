@@ -1453,9 +1453,9 @@ Ce qui a marché, une fois la décision prise :
 
 | Branche | Contenu |
 |---|---|
-| `ios-only` | barre en verre, sans les correctifs de props — tag `barre-glass-sans-flou` |
-| `essai-marge-haut` | `ios-only` + les quatre props renommées. **C'est ce qui doit être fusionné.** |
-| `essai-flou-webview` | l'imitation abandonnée : flou `backdrop-filter` dans la page, barre teintée, sonde. Contient aussi le correctif de la `perspective`. |
+| `ios-only` | **fusionné** : barre en verre + les quatre props renommées. Vérifié par le user sur son iPhone. |
+| `barre-glass-sans-flou` (tag) | l'état d'avant les correctifs de props, si besoin de comparer |
+| `essai-flou-webview` | l'imitation abandonnée : flou `backdrop-filter` dans la page, barre teintée, sonde à l'écran. Seule branche à porter le correctif de la `perspective`. |
 
 L'imitation entière (flou dans la page, barre translucide) a été construite pour
 contourner un obstacle qui n'existait pas. Elle est conservée mais **n'a plus lieu
