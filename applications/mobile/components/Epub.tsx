@@ -35,6 +35,7 @@ import { MiniPlayer } from "./MiniPlayer"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { Group } from "./ui/Group"
+import { GlassSurface } from "./ui/glass"
 
 type Props = {
   book: BookWithRelations
@@ -384,18 +385,39 @@ export function Epub({ book, format, locator }: Props) {
         />
       )}
       <Tabs.Screen options={{ tabBarStyle: { display: "none" } }} />
-      <Group
-        className="px-sticky bg-background border-b-foreground absolute right-0 left-0 z-3 flex-row items-center justify-between border-b"
-        style={{
-          paddingTop: Constants.statusBarHeight,
-        }}
+      <View
+        className="absolute right-0 left-0 z-3"
         onLayout={(event) => {
           setToolbarHeight(event.nativeEvent.layout.height)
         }}
       >
-        <BackButton />
-        <Toolbar mode="text" />
-      </Group>
+        {/* Liquid Glass, as on the library screen. Its measured height still
+            feeds `marginTop`, which is the scroll stop - nothing scrolls above
+            the start of the chapter.
+
+            It does not blur the text passing under it, and cannot: Liquid
+            Glass samples what the app draws into its own layer tree, and a
+            WKWebView renders out of process. Over the reader the material has
+            nothing behind it and paints plain. Blurring the page has to happen
+            inside the document, not over it. */}
+        <GlassSurface
+          style={{
+            borderBottomLeftRadius: 28,
+            borderBottomRightRadius: 28,
+            overflow: "hidden",
+          }}
+        >
+          <Group
+            className="px-sticky flex-row items-center justify-between pb-2"
+            style={{
+              paddingTop: Constants.statusBarHeight,
+            }}
+          >
+            <BackButton />
+            <Toolbar mode="text" />
+          </Group>
+        </GlassSurface>
+      </View>
       {menuAnchor && (
         <SelectionMenu
           bookUuid={book.uuid}

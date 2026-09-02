@@ -37,12 +37,9 @@ export function Toolbar({ mode }: Props) {
       <View className="flex-row items-center gap-1">
         {mode === "text" && <SearchItem />}
         {mode === "text" && <SettingsItem />}
+        {/* The sleep timer stays an audio-screen control: in the reader it
+            never fit the narrow layout, and the reader asked for it gone. */}
         {mode === "audio" && <SleepTimerItem />}
-        {mode === "text" && (
-          <View className="xs:flex hidden">
-            <SleepTimerItem />
-          </View>
-        )}
         <SpeedItem />
         <NavigationItem mode={mode} />
         {format === "readaloud" &&
