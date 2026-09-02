@@ -1401,14 +1401,29 @@ document.documentElement.style.setProperty('perspective', 'none');
 Inutile aujourd'hui ; indispensable le jour où on voudra poser quoi que ce soit de
 flottant dans la page.
 
-#### Méthode : mesurer, et mesurer *la bonne chose*
+#### Méthode : SONDER D'ABORD
 
-Le user a demandé que ce point soit appuyé, et il a raison : **quatre tentatives de
-correction ont échoué avant que je sorte une sonde, et la sonde a donné la réponse en un
-essai.** Le fichier le recommandait déjà, session après session. Je ne l'ai pas fait
-spontanément. À faire *avant* la première tentative, pas après la troisième.
+**La règle, et il n'y en a qu'une : poser la sonde avant la première tentative de
+correctif.** Pas après la deuxième, pas quand on est à court d'idées — d'abord.
 
-Ce qui a marché, à réutiliser :
+Cette session : **quatre correctifs, quatre échecs, tous fondés sur un raisonnement
+plausible. La sonde a donné la réponse en un essai.** Chaque tentative a coûté un
+rebuild au user et une attente. La sonde en coûtait un aussi. Sonder d'emblée aurait
+économisé la soirée entière.
+
+Le piège n'est pas de ne pas savoir mesurer : c'est que **le raisonnement paraît
+suffisant**. « Le code dit que le contentInset ne déplace pas la vue, donc le texte
+passe derrière la barre » — impeccable, et faux. « WebKit rend hors processus, donc le
+verre ne voit rien » — impeccable, et faux. Une déduction juste sur une prémisse non
+vérifiée donne une certitude, pas une vérité. Dans ce fichier, **toute affirmation de
+géométrie ou de rendu qui n'est pas accompagnée d'un relevé est à traiter comme une
+hypothèse**, y compris celles des sessions précédentes : deux d'entre elles étaient
+fausses et ont égaré cette session.
+
+Le coût d'une sonde est d'un rebuild. Le coût d'une hypothèse fausse est de tous les
+rebuilds qui suivent, plus la confiance du user.
+
+Ce qui a marché, une fois la décision prise :
 
 - **Mesurer la géométrie native, pas déduire de `innerHeight`.** `innerHeight` ne dit
   rien de la position d'une vue à l'écran. `view.convert(view.bounds, to: nil)` donne
