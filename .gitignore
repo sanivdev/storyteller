@@ -38,3 +38,6 @@ local.envrc
 
 /.idea/*
 /.helix/
+
+# Notes de développement locales : contient UDID, identité de signature et IP du Mac
+DEVELOPPER-SUR-IPHONE.md
