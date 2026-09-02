@@ -1009,26 +1009,316 @@ handoff), l'app se branche bien sur le Metro de l'agent, mais `simctl` ne sait p
 dialogue « Ouvrir dans Storyteller (dev) ? » qu'il faut valider à la main. Sans moyen de
 cliquer, la vérification visuelle en autonomie s'arrête là.
 
+### Session du 2026-09-02 — la phrase autour du highlight dans la liste, commité
+
+Demande du user : la liste des highlights n'affichait que les mots surlignés, hors
+contexte. Il voulait voir **la phrase dans laquelle ils sont**, à la manière des
+résultats de recherche.
+
+**Le contexte était déjà en base**, et c'est ce qui rend la première moitié du travail
+minuscule : un highlight est stocké en locator Readium, qui porte `text.before` /
+`text.highlight` / `text.after` — 200 caractères de chaque côté, rognés au mot par
+`locatorTextForSpan` (`EPUBView.swift`). On les jetait simplement à l'affichage.
+`components/toolbarItems/navigation/Highlights.tsx` les découpe désormais à la
+**frontière de phrase** : la ponctuation forte la plus proche à gauche, la première
+rencontrée à droite. Fond teinté conservé **uniquement** sur les mots surlignés,
+contexte en `text-muted-foreground` ; le soulignement est retiré (c'était la même
+teinte à 0,5 au lieu de 0,3 — il doublait le fond, invisible une fois du texte autour).
+
+Décisions du user : phrase entière plutôt que longueur fixe (c'est justement ce que
+fait la recherche, avec 48/160 caractères, et il n'en voulait pas ici) ; les anciens
+highlights peuvent rester imparfaits.
+
+#### Le bug que le user a sorti en une capture, et sa vraie cause
+
+Sur Dune, une ligne affichait l'épigraphe entière (« …by the Princess Irulan ») avant le
+paragraphe du highlight. **Deux causes empilées :**
+
+1. **`document.body.textContent` colle les blocs bout à bout, sans séparateur.** Entre
+   la fin de l'épigraphe (« by the Princess Irulan », **sans point**) et l'ouverture du
+   chapitre (« THE BARON Vladimir Harkonnen… ») il n'y a *aucune* ponctuation dans le
+   texte capturé. La frontière est structurelle, pas typographique : aucun découpeur de
+   phrases ne peut la trouver. C'est la même famille de piège que « ne jamais nommer une
+   balise » — on raisonne sur une forme qui a été aplatie.
+2. La coupure à « presently. » était **refusée** par ma garde anti-abréviation, qui
+   exigeait une majuscule après le point ; venait un tiret cadratin (`—“Count Fenring`).
+   On remontait donc à la phrase encore précédente.
+
+#### Correctif 1 — frontières de phrase élargies
+
+`SENTENCE_START` accepte maintenant guillemets, parenthèses, crochets **et tirets**
+(cadratin, demi-cadratin, trait d'union) en plus des majuscules. La garde anti-abréviation
+(« Mr. Halleck », « J. R. R. ») tient toujours : vérifié.
+
+#### Correctif 2 — le paragraphe est capturé à la création du highlight
+
+**Le point à ne pas rater : `text.before` / `text.after` du locator sont intouchables.**
+Ce sont eux qui re-ancrent la citation sur le document quand Readium la redessine ; y
+insérer un séparateur de bloc ou les recadrer casserait le dessin des highlights. Le
+paragraphe voyage donc **à côté du locator**, jamais dedans.
+
+- **JS** : `storyteller.blockContext(text, start, end)` remonte au bloc englobant via
+  `storyteller.blockAncestor`, qui repère un bloc par son **`display` calculé**
+  (`indexOf('inline') !== 0`, et `contents` exclu), **jamais par son nom de balise** —
+  règle du projet. Plafond à 400 caractères par côté pour un livre sans vraie structure,
+  avec une ellipse si ça coupe. `locatorTextForSpan` renvoie `contextBefore` /
+  `contextAfter` en plus, donc **un seul aller-retour** vers la WebView.
+- **Swift** : `buildHighlightLocator` renvoie maintenant
+  `["locator": …, "contextBefore": …, "contextAfter": …]` au lieu du seul locator.
+- **Base** : nouvelle colonne `highlight.context` (JSON `{before, after}`), migration
+  `1788393600000_add_context_to_highlight`. `ParseJSONResultsPlugin` la reparse toute
+  seule à la lecture — rien à écrire côté `database/highlights.ts` sinon le type d'insert.
+- **TS** : `SelectionMenu` → `applyHighlightPlan` / `createHighlight` (`localApi.ts`)
+  transportent le contexte. La liste préfère `highlight.context`, et retombe sur le
+  locator pour les anciens.
+
+Le drapeau `whole` passé aux deux fonctions de découpe porte une distinction qui compte :
+un **paragraphe** commence et finit où il le dit, donc n'y trouver aucune ponctuation
+signifie que la phrase *est* le paragraphe — pas d'ellipse. Une **ancre** sans ponctuation,
+elle, a été tronquée, et le dit.
+
+#### Vérifié avant tout rebuild, et c'est ce qui a rendu ça rapide
+
+Le banc d'essai `swift` en ligne de commande du handoff (un `WKWebView` hors app) a servi
+à mesurer `blockContext` sur le cas exact de la capture, en gardant l'échappement
+**tel qu'il est dans le `.swift`** (le JS extrait est déjà échappé pour une chaîne Swift :
+le désescaper casse `\p{L}` et `\u2026`, qui ne sont pas des échappements Swift valides).
+
+```
+ancre (ancien) : "…I will relate this presently. —"Count Fenring…" by the Princess
+                  Irulan THE BARON Vladimir Harkonnen raged down… "
+bloc (nouveau) : "THE BARON Vladimir Harkonnen raged down the corridor from his
+                  private apartments, "
+```
+
+Les deux fonctions de découpe ont été passées à `node` sur quatre cas (paragraphe capturé,
+ancien highlight à tiret, abréviation, début de paragraphe). Script injecté revalidé par
+`node --check`. Compilation vérifiée par `xcodebuild -destination 'id=<UDID simulateur>'`.
+
+**Rebuild natif obligatoire**, et seuls les highlights créés **après** ce build portent le
+paragraphe.
+
+### Session du 2026-09-02 — les dialogues invisibles : Reanimated et « Réduire les animations », non commité
+
+Deux bugs signalés séparément — l'import de police et le choix de la couleur de
+narration — n'en faisaient qu'un. Ce sont **les deux seuls `Dialog` de l'app**, et
+tous deux étaient rendus, montés, correctement dimensionnés… et **entièrement
+transparents**.
+
+**Cause :** `DialogOverlay` enveloppait son contenu dans deux `NativeOnlyAnimatedView`
+portant `entering={FadeIn}`. Une animation d'entrée Reanimated part d'`opacity: 0`. Sur
+un appareil où **« Réduire les animations » est actif** (Réglages iOS → Accessibilité →
+Mouvement), l'animation ne joue jamais et la vue reste à son état de départ. Rien ne le
+signale : pas d'erreur, pas d'avertissement, une géométrie parfaite.
+
+**Le relevé qui a tranché**, après trois hypothèses fausses :
+
+```
+colour swatch pressed
+DialogContent open=true hasChildren=true host=e6d45995-…
+DialogOverlay render
+overlay root laid out 320x693     ← plein écran
+dialog content   320x660.3        ← taille réelle
+```
+
+Tout est correct, et l'écran est vide. C'est **exactement** la signature d'une opacité
+nulle, et rien d'autre ne produit ce tableau.
+
+#### Les trois hypothèses fausses, pour ne pas les refaire
+
+1. **Le portail** partirait derrière la modale native (c'était le diagnostic du bug
+   connu n° 1, corrigé en `b8269c81`). Faux : le `host=` du relevé montre un
+   `PortalHost` local bien résolu.
+2. **`FullWindowOverlay`** (react-native-screens) ne peindrait pas. Il a bien un défaut
+   — *il ne transmet aucune dimension à ses enfants*, donc un `absolute inset-0` s'y
+   résout contre une boîte de taille nulle — mais le corriger n'a rien changé, et le
+   supprimer non plus. **Il a été retiré** : chaque écran qui ouvre un dialogue rend
+   déjà son propre `PortalHost`, c'est *lui* qui met le dialogue au-dessus d'une modale
+   native, pas la fenêtre séparée.
+3. **Les gestes** de `reanimated-color-picker` ne parviendraient pas dans cette fenêtre
+   (elle est hors du `GestureHandlerRootView`). Vrai en théorie, sans objet une fois le
+   `FullWindowOverlay` retiré.
+
+#### Deux autres symptômes, même racine
+
+- **La feuille de réglages ne glisse pas.** `app/(root)/_layout.tsx` fait
+  `useReducedMotion()` et pose `animation: "none"` sur tout le `Stack`. Comportement
+  voulu, pas un bug.
+- **L'aperçu de police ne s'affiche pas** (`components/ui/accordion.tsx`). L'accordéon
+  s'ouvre pour de bon — sonde : `isExpanded=true` — mais l'élément garde la hauteur
+  qu'il avait replié (la `LinearTransition` ne joue pas) et `native:overflow-hidden`
+  découpe le contenu déplié. **Corrigé :** `useAccordionLayout()` retire *à la fois* la
+  transition et l'`overflow-hidden` quand `useReducedMotion()` est vrai — les deux, car
+  l'un sans l'autre ne suffit pas.
+
+**Règle qui en sort :** *ne jamais faire dépendre la visibilité d'un élément d'une
+animation Reanimated.* Un `entering`, une layout transition ou un `overflow-hidden`
+adossé à une animation deviennent des interrupteurs marche/arrêt sur un appareil en
+mode mouvement réduit. Le projet utilise déjà `useReducedMotion()` pour la navigation ;
+c'est le hook à consulter partout ailleurs.
+
+#### L'appareil du user, à garder en tête
+
+Trois réglages d'accessibilité actifs, qui expliquent beaucoup :
+
+- **Réduire les animations** — la cause ci-dessus.
+- **Texte en gras** — déjà traité (session du matin).
+- **Zoom d'affichage** : l'écran fait **320×693 points** (960×2079 pixels ÷ 3), soit
+  bien plus étroit et court qu'un iPhone standard. C'est mesuré, pas supposé. Toute
+  boîte dimensionnée « à vue » y déborde : c'est ce qui a fait sortir les deux bugs de
+  mise en page ci-dessous.
+
+*Reanimated lit le réglage de mouvement réduit **au démarrage**. Le désactiver sans
+relancer l'app ne change rien — piège vérifié pendant cette session.*
+
+#### Ce qui a changé
+
+- `components/ui/dialog.tsx` — plus d'animation d'entrée, plus de `FullWindowOverlay`,
+  hauteur bornée à l'espace réellement disponible, marges (zones sûres comprises)
+  regroupées en style inline.
+- `components/FontLoader.tsx` — dialogue **contrôlé** par `showFontName`. Le bouton
+  n'est plus un `DialogTrigger` : il ouvrait la boîte *avant* le sélecteur de fichiers,
+  qui s'affichait par-dessus, et le contenu vide se démontait entre-temps. Le champ
+  « Font name » est désormais **pré-rempli** avec le nom du fichier sans extension
+  (demande du user), et reste modifiable.
+- `app/(root)/custom-fonts.tsx` — **bug connu n° 2 corrigé** : supprimer la police en
+  cours d'usage réinitialise `typography.fontFamily`, au lieu d'écrire `"Literata"`
+  dans `customFonts` (ce qui remplaçait la *liste* par une chaîne). Symptôme observé :
+  le réglage continuait d'afficher la police disparue jusqu'à ce qu'on en choisisse une
+  autre, et le lecteur retombait sur une police système.
+- **Le sélecteur de couleur de narration est devenu une feuille** —
+  `app/(root)/readaloud-color.tsx` + `components/ReadaloudColorPicker.tsx`,
+  `presentation: "formSheet"`, comme `reading-settings` et `book-search`. Demande
+  explicite du user : coins arrondis, collée aux bords, fermeture en glissant, pas de
+  croix. `components/ColorPickerDialog.tsx` est **supprimé**.
+- Les panneaux et barres de teinte reçoivent `overflow: "visible"`
+  (`ReadaloudColorPicker.tsx`, `CustomThemeEditor.tsx` ×2). Le curseur est centré sur la
+  couleur choisie, donc il déborde volontairement du bord ; le `borderRadius` du
+  conteneur le découpait en demi-lune dans les coins.
+
+#### Barre de défilement décalée dans l'écran Settings — corrigé
+
+`app/(root)/settings.tsx` posait `px-6` sur la `View` **parente** de la `ScrollView`.
+Un padding sur le conteneur rétrécit **la zone qui défile elle-même**, et l'indicateur
+de défilement lui appartient : il se retrouvait 24 pt à l'intérieur du bord de l'écran
+au lieu d'y être collé. Le padding est passé sur `contentContainerClassName` — le
+contenu garde exactement le même aspect, la barre revient au bord.
+
+*À reconnaître ailleurs :* un padding horizontal sur le conteneur d'une `ScrollView`
+est presque toujours une erreur ; il va sur le `contentContainer`.
+
+#### Trois pièges de mise en page rencontrés, tous coûteux
+
+1. **Un `paddingLeft` inline écrase silencieusement un `px-*`.** Avoir ajouté
+   `paddingLeft: insets.left` (valant 0 en portrait) a neutralisé le `px-6` posé au tour
+   suivant, et le dialogue est reparti coller les bords. Depuis, **toutes** les marges de
+   l'overlay sont au même endroit, en inline, insets compris.
+2. **Ne pas deviner la hauteur d'un contenu, la lui laisser prendre.** Première tentative :
+   réduire le panneau de saturation en soustrayant une constante « tout le reste = 410pt ».
+   Faux — les 25 pastilles de la bibliothèque se replient sur quatre rangées et pèsent plus
+   que le panneau. La bonne réponse : **borner le dialogue** à l'écran utile et donner au
+   panneau `flexGrow`/`flexShrink`.
+3. **Un contenu plus grand que son conteneur centré déborde des deux côtés.** Ajouter le
+   padding de zone sûre ne le redescend pas d'un pixel : il faut borner sa hauteur.
+
+#### La recette d'instrumentation, améliorée
+
+Le handoff disait que `logger.info` sort dans le terminal Metro du user, « qu'il faut lui
+demander de copier ». Mieux : **lancer Metro depuis l'agent**, l'iPhone s'y reconnecte
+tout seul, et les logs de l'appareil deviennent lisibles directement.
+
+```
+cd applications/mobile && npx expo start --dev-client > /tmp/metro.log 2>&1 &
+cp /tmp/metro.log /tmp/metro.mark      # marqueur avant le test
+# … le user manipule l'app …
+diff /tmp/metro.mark /tmp/metro.log | grep stprobe
+```
+
+Le marqueur avant/après est ce qui rend la lecture immédiate. Vérifier qu'une
+modification compile sans passer par l'appareil :
+`curl -o /dev/null -w "%{http_code}" "http://localhost:8081/.expo/.virtual-metro-entry.bundle?platform=ios&dev=true"`
+(l'entrée est **virtuelle** : `/index.bundle` renvoie 404 dans ce monorepo).
+
+**Tout a été vérifié par le user sur son iPhone**, point par point.
+
+### Session du 2026-09-02 — un tap n'importe où masque la barre du bas, commité
+
+Demande du user : les zones latérales de navigation sont une **relique** du temps où
+le lecteur paginait. En mode défilement, le doigt fait déjà le travail. Elles sont
+retirées — **sauf en butée de chapitre**, où elles gardent leur sens, et où elles
+priment sur la barre du bas.
+
+**Ordre de priorité d'un tap, désormais :**
+
+1. **sur un highlight** → menu du highlight, rien d'autre. Déjà en place et inchangé :
+   le script sort en tête sur `storyteller.decorationAtPoint(...)` **sans poster aucun
+   message**, et c'est l'écouteur de Readium qui signale la décoration juste après.
+   Ça prime donc aussi sur la règle 2, y compris pour un highlight posé dans les 20 %
+   latéraux à l'instant où l'on est en butée.
+2. **dans les 20 % latéraux ET en butée** — fin de chapitre → chapitre suivant, début
+   de chapitre → chapitre précédent. La barre ne bouge pas.
+3. **partout ailleurs** (le reste de l'écran, et les côtés hors butée) → **bascule** de
+   la barre du bas.
+
+Le masquage au défilement vers le bas est conservé tel quel.
+
+**Où la décision est prise, et pourquoi là.** Le script injecté ne dit toujours que
+*où* le doigt s'est posé (`storytellerNavPrev` / `storytellerNavNext` /
+`storytellerMiddleTouch`). Savoir si un côté veut dire quelque chose demande de mesurer
+la position de défilement, donc un aller-retour JavaScript : c'est le natif qui tranche,
+son gestionnaire de messages étant déjà `async`.
+
+`goBackwardFromScript` / `goForwardFromScript` sont remplacées par une seule méthode du
+protocole, **qui rend un booléen** :
+
+```swift
+func handleEdgeTap(on view: EPUBView, forward: Bool) async -> Bool
+```
+
+`false` veut dire « ce tap n'a pas de sens de navigation ici » — le natif le renvoie
+alors en `onMiddleTouch`, donc en bascule de barre. En mode défilement :
+`guard await view.isAtScrollBoundary(end: forward) else { return false }`. En mode
+paginé, le comportement d'avant est intact.
+
+**Deux suppressions.**
+
+- `scrollCurrentResource` — le défilement d'un écran par tap de côté. C'est *elle*, la
+  relique ; plus rien ne l'appelle.
+- `navigationTapsSuppressed` et tout son chemin (`AsyncFunction` dans
+  `ReadiumModule.swift`, entrée de `EPUBViewRef`, effet dans `Epub.tsx`). C'était le
+  contournement qui détournait les taps de côté en `onMiddleTouch` quand la barre était
+  masquée ; les côtés ne naviguant plus qu'en butée, où la navigation prime de toute
+  façon, il n'a plus d'objet.
+
+**Le détail qui évite un tap mort :** `goFromEdgeTap` renvoie ce que Readium renvoie, et
+Readium renvoie `false` quand il n'y a nulle part où aller — tout début du livre, toute
+fin. Sans ça, un tap à droite sur la dernière butée du livre n'aurait strictement rien
+fait ; là il retombe en bascule, comme n'importe quel autre tap.
+
+#### Cas limite connu, signalé au user : le chapitre qui tient dans un écran
+
+Page de titre, dédicace, épigraphe — fréquent en début de livre. Il n'y a rien à
+défiler, donc `scrollTop` vaut **0 et son maximum en même temps** : les deux butées
+sont vraies. Sur ce chapitre-là, le tap gauche *et* le tap droit naviguent, et aucun des
+deux ne bascule la barre. Ce n'est pas nouveau (la logique de butée était déjà ainsi),
+c'est seulement visible maintenant que les côtés ne naviguent plus partout. Le milieu de
+l'écran bascule dans tous les cas, donc **aucune page n'a la barre bloquée**.
+
+Si ça gêne un jour : sur un chapitre sans course de défilement, ne garder que la butée
+de fin et laisser le tap gauche basculer la barre.
+
+**Vérifié par le user sur son iPhone.**
+
 ### Bugs connus, en attente
 
-1. **Import de police personnalisée.** Symptôme (2026-08-30) : le sélecteur de
-   fichiers s'ouvre, la police est choisie, mais rien ne s'affiche au retour — la
-   boîte de dialogue « Adding new font » n'apparaît jamais, la police n'est pas
-   enregistrée.
+1. ~~**Import de police personnalisée.**~~ **Résolu le 2026-09-02**, vérifié par le user
+   sur son iPhone. Le `PortalHost` local (commit `b8269c81`) était nécessaire mais ne
+   traitait que la moitié du problème : la boîte partait au bon endroit, elle n'était
+   simplement jamais visible. Voir la session « les dialogues invisibles ».
 
-   *Diagnostic :* `custom-fonts` est un écran `modal` natif
-   (`app/(root)/_layout.tsx`). Le dialogue `FontLoader` passe par
-   `@rn-primitives/portal` vers le `PortalHost` le plus proche ; `custom-fonts.tsx`
-   n'en rendait aucun, donc le dialogue partait dans le host racine de
-   `app/_layout.tsx`, situé *derrière* la modale native.
-
-   *Correctif appliqué* (commit `b8269c81`) : `<PortalHost>` local dans
-   `app/(root)/custom-fonts.tsx`. **Pas encore vérifié dans le simulateur.**
-
-2. **Suppression d'une police en cours d'usage** (`custom-fonts.tsx`) : le code écrit
-   `{ name: "customFonts", value: "Literata" }` — il devrait réinitialiser
-   `typography.fontFamily` au lieu d'écraser la liste `customFonts` avec une chaîne.
-   Non corrigé.
+2. ~~**Suppression d'une police en cours d'usage.**~~ **Résolu le 2026-09-02**, vérifié
+   par le user. `typography.fontFamily` est réinitialisé au lieu d'écraser la liste
+   `customFonts`.
 
 **Pas un bug :** la durée du saut arrière. Une note antérieure la disait non
 configurable ; le user a confirmé qu'elle fonctionne. Ne pas y toucher.
@@ -1182,9 +1472,11 @@ It can be removed once everything works, but leave it alone until then.
    forcée, sans le filtre « encore visible ») et restaurer l'élément **en haut** plutôt
    qu'à 35 %. Swift + TS, rebuild natif. Corrigerait aussi les autres remontages (retour
    depuis la bibliothèque).
-3. Vérifier l'import d'une police personnalisée (correctif `PortalHost`).
-4. Corriger le bug de suppression de police décrit plus haut.
-5. **Titres que le livre centre, écrasés par l'alignement global** — le user a vu et a
+3. **Autres composants dépendant d'une animation Reanimated pour être visibles** — le
+   `Switch` et le `Slider` de `components/ui/` ont déjà été traités pour d'autres raisons,
+   mais tout `entering`, `layout` ou `overflow-hidden` adossé à une animation est suspect
+   sur cet appareil (voir la session « les dialogues invisibles »).
+4. **Titres que le livre centre, écrasés par l'alignement global** — le user a vu et a
    choisi de ne pas y toucher. Ne rouvrir que si un livre en souffre visiblement (vers,
    épigraphe, dédicace). Méthode et pièges de timing : session du 2026-09-01 (nuit),
    « la mise en page cassait chapitre par chapitre ».

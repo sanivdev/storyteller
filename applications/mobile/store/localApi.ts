@@ -47,6 +47,7 @@ import {
   type BookPreferences,
   type Preferences,
 } from "@/database/preferencesTypes"
+import { type HighlightContext } from "@/database/schema"
 import { type Series, getSeries } from "@/database/series"
 import {
   type Server,
@@ -331,14 +332,16 @@ export const localApi = createApi({
         highlightId: UUID
         color: HighlightTint
         locator: ReadiumLocator
+        context?: HighlightContext | null
       }
     >({
-      async queryFn({ bookUuid, highlightId, color, locator }) {
+      async queryFn({ bookUuid, highlightId, color, locator, context }) {
         await createHighlight({
           uuid: highlightId,
           bookUuid,
           color,
           locator: JSON.stringify(locator),
+          context: context ? JSON.stringify(context) : null,
         })
         return { data: null }
       },
@@ -360,6 +363,7 @@ export const localApi = createApi({
           highlightId: UUID
           color: HighlightTint
           locator: ReadiumLocator
+          context: HighlightContext | null
         }[]
       }
     >({
@@ -370,12 +374,13 @@ export const localApi = createApi({
         if (recolor) {
           await updateHighlight(recolor.uuid, { color: recolor.color })
         }
-        for (const { highlightId, color, locator } of creates) {
+        for (const { highlightId, color, locator, context } of creates) {
           await createHighlight({
             uuid: highlightId,
             bookUuid,
             color,
             locator: JSON.stringify(locator),
+            context: context ? JSON.stringify(context) : null,
           })
         }
         return { data: null }

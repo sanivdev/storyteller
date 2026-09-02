@@ -7,8 +7,12 @@ import { type DB } from "./schema"
 
 export type Highlight = Selectable<DB["highlight"]>
 export type HighlightUpdate = Updateable<DB["highlight"]>
-export type NewHighlight = Omit<Insertable<DB["highlight"]>, "locator"> & {
+export type NewHighlight = Omit<
+  Insertable<DB["highlight"]>,
+  "locator" | "context"
+> & {
   locator: string
+  context: string | null
 }
 
 export async function getHighlight(uuid: UUID) {

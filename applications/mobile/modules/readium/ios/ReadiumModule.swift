@@ -212,10 +212,6 @@ public class ReadiumModule: Module {
         View(EPUBView.self) {
             Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onError", "onHighlightTap", "onShowFootnote", "onScroll", "onDebug")
 
-            AsyncFunction("setNavigationTapsSuppressed") { (view: EPUBView, suppressed: Bool) in
-                view.navigationTapsSuppressed = suppressed
-            }
-
             /// The reader asking to be taken somewhere - a chapter from the
             /// table of contents, a search result. It outranks the cooldown
             /// that keeps the narration from moving the page under them, and

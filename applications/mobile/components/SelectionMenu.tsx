@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { type HighlightTint } from "@/colors"
+import { type HighlightContext } from "@/database/schema"
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { CopyIcon } from "@/icons/CopyIcon"
 import { TrashIcon } from "@/icons/TrashIcon"
@@ -99,11 +100,23 @@ export function SelectionMenu({
       highlightId: UUID
       color: HighlightTint
       locator: ReadiumLocator
+      context: HighlightContext | null
     }[] = []
     for (const create of plan.creates) {
-      const locator = await view.buildHighlightLocator(create.start, create.end)
-      if (!locator) continue
-      creates.push({ highlightId: randomUUID(), color: create.color, locator })
+      const built = await view.buildHighlightLocator(create.start, create.end)
+      if (!built) continue
+      creates.push({
+        highlightId: randomUUID(),
+        color: create.color,
+        locator: built.locator,
+        context:
+          built.contextBefore === undefined && built.contextAfter === undefined
+            ? null
+            : {
+                before: built.contextBefore ?? "",
+                after: built.contextAfter ?? "",
+              },
+      })
     }
 
     await applyHighlightPlan({

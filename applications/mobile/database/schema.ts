@@ -152,11 +152,23 @@ export interface Ebook {
   uuid: UUID
 }
 
+/**
+ * The paragraph a highlight sits in, kept for the highlights list. The
+ * locator's own before/after cannot serve: they are Readium's anchor, cut to a
+ * fixed 200 characters that run straight through paragraph boundaries.
+ */
+export interface HighlightContext {
+  before: string
+  after: string
+}
+
 export interface Highlight {
   uuid: UUID
   bookUuid: UUID
   color: HighlightTint
   locator: ReadiumLocator
+  /** Null on highlights made before the paragraph was captured. */
+  context: HighlightContext | null
   createdAt: Generated<string>
   updatedAt: Generated<string>
 }

@@ -100,7 +100,7 @@ export function Epub({ book, format, locator }: Props) {
   const [selection, setSelection] = useState<TextSelection | null>(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
   // The mini player gets out of the way as soon as the reader scrolls down, and
-  // only a tap brings it back.
+  // a tap anywhere toggles it.
   const [miniPlayerHidden, setMiniPlayerHidden] = useState(false)
 
   const dispatch = useAppDispatch()
@@ -108,10 +108,6 @@ export function Epub({ book, format, locator }: Props) {
   const epubViewRef = useRef<EPUBViewRef | null>(null)
 
   const isPlaying = useAppSelector(getIsPlaying)
-
-  useEffect(() => {
-    void epubViewRef.current?.setNavigationTapsSuppressed(miniPlayerHidden)
-  }, [miniPlayerHidden])
 
   const pendingHighlightScroll = useAppSelector(
     (state) => state.bookshelf.pendingHighlightScroll,
@@ -499,9 +495,9 @@ export function Epub({ book, format, locator }: Props) {
             )
           }}
           onMiddleTouch={() => {
-            // A tap only ever brings the player back; with it on screen there's
-            // nothing to toggle.
-            setMiniPlayerHidden(false)
+            // Every tap that isn't a highlight or a chapter edge lands here,
+            // wherever on the screen it fell, and toggles the player.
+            setMiniPlayerHidden((hidden) => !hidden)
           }}
           onDebug={(event) => {
             // Only fires for a chapter whose injected script died partway: no
@@ -525,7 +521,7 @@ export function Epub({ book, format, locator }: Props) {
             captureExactPosition()
             // Only the reader's own gestures reach here, narration scrolling
             // included: scrolling down hides the player whether or not the audio
-            // is playing, and a tap or a double tap brings it back.
+            // is playing, and a tap or a double tap brings it back up.
             if (event.nativeEvent.direction !== "down") return
 
             setMiniPlayerHidden(true)

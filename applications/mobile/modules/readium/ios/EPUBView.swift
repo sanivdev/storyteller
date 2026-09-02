@@ -125,8 +125,10 @@ private protocol EPUBLayoutBehavior {
         currentLocator: Locator,
         progression: Double
     ) async -> Bool?
-    func goBackwardFromScript(on view: EPUBView) async
-    func goForwardFromScript(on view: EPUBView) async
+    /// A tap in one of the side zones. Returns true if it took the reader
+    /// somewhere; false means the zone has no navigation meaning at this spot,
+    /// and the tap belongs to whatever else wants it - here, the bottom bar.
+    func handleEdgeTap(on view: EPUBView, forward: Bool) async -> Bool
 }
 
 private struct PagedEPUBLayoutBehavior: EPUBLayoutBehavior {
@@ -191,12 +193,8 @@ private struct PagedEPUBLayoutBehavior: EPUBLayoutBehavior {
         await view.isPagedProgressionVisible(currentLocator: currentLocator, progression: progression)
     }
 
-    func goBackwardFromScript(on view: EPUBView) async {
-        await view.navigator?.goBackward(options: .animated)
-    }
-
-    func goForwardFromScript(on view: EPUBView) async {
-        await view.navigator?.goForward(options: .animated)
+    func handleEdgeTap(on view: EPUBView, forward: Bool) async -> Bool {
+        await view.goFromEdgeTap(forward: forward)
     }
 }
 
@@ -314,20 +312,14 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
         await view.isScrollProgressionVisible(progression: progression)
     }
 
-    func goBackwardFromScript(on view: EPUBView) async {
-        if await view.isAtScrollBoundary(end: false) {
-            await view.navigator?.goBackward(options: .animated)
-        } else {
-            await view.scrollCurrentResource(goForward: false)
-        }
-    }
+    /// The side zones used to scroll a screenful - a leftover from when this
+    /// reader paginated. Scrolling is the finger's job now, so the zones only
+    /// mean something where the chapter runs out and there is nothing left to
+    /// scroll to. Everywhere else the tap is an ordinary one.
+    func handleEdgeTap(on view: EPUBView, forward: Bool) async -> Bool {
+        guard await view.isAtScrollBoundary(end: forward) else { return false }
 
-    func goForwardFromScript(on view: EPUBView) async {
-        if await view.isAtScrollBoundary(end: true) {
-            await view.navigator?.goForward(options: .animated)
-        } else {
-            await view.scrollCurrentResource(goForward: true)
-        }
+        return await view.goFromEdgeTap(forward: forward)
     }
 }
 
@@ -364,11 +356,6 @@ class EPUBView: ExpoView {
     let onShowFootnote = EventDispatcher()
     let onScroll = EventDispatcher()
     let onDebug = EventDispatcher()
-
-    /// When true, taps in the horizontal navigation zones stop turning pages and
-    /// are reported as middle touches instead, so the first tap after the reader
-    /// UI auto-hides only brings it back.
-    var navigationTapsSuppressed = false
 
     public var navigator: EPUBNavigatorViewController?
 
@@ -1363,7 +1350,18 @@ class EPUBView: ExpoView {
             before: parsed["before"] as? String,
             highlight: highlight
         )
-        return currentLocation.copy(text: { $0 = text }).json
+        // The context travels beside the locator, never inside it: `Locator.Text`
+        // is Readium's, and its before/after are the anchor.
+        var result: [String: Any] = [
+            "locator": currentLocation.copy(text: { $0 = text }).json,
+        ]
+        if let contextBefore = parsed["contextBefore"] as? String {
+            result["contextBefore"] = contextBefore
+        }
+        if let contextAfter = parsed["contextAfter"] as? String {
+            result["contextAfter"] = contextAfter
+        }
+        return result
     }
 
     func applyReadaloudDecoration(locator: Locator) {
@@ -1512,6 +1510,18 @@ class EPUBView: ExpoView {
         """)
     }
 
+    /// Readium says false when there is nowhere to go - the first page of the
+    /// book, the last. Nothing happened then, so the tap is free to be an
+    /// ordinary one and reach the bottom bar.
+    func goFromEdgeTap(forward: Bool) async -> Bool {
+        guard let navigator else { return false }
+
+        if forward {
+            return await navigator.goForward(options: .animated)
+        }
+        return await navigator.goBackward(options: .animated)
+    }
+
     func isAtScrollBoundary(end: Bool) async -> Bool {
         guard let navigator else { return false }
 
@@ -1540,35 +1550,6 @@ class EPUBView: ExpoView {
             print(e)
             return false
         }
-    }
-
-    func scrollCurrentResource(goForward: Bool) async {
-        guard let navigator else { return }
-
-        let direction = goForward ? 1 : -1
-        _ = await navigator.evaluateJavaScript("""
-            (function() {
-                const scroller = document.scrollingElement || document.documentElement;
-                const viewportHeight = window.innerHeight;
-                const maxScrollTop = Math.max(0, scroller.scrollHeight - viewportHeight);
-                const delta = Math.max(96, viewportHeight * 0.65) * \(direction);
-                const targetScrollTop = Math.min(maxScrollTop, Math.max(0, scroller.scrollTop + delta));
-
-                if (Math.abs(targetScrollTop - scroller.scrollTop) < 1) return false;
-
-                if (globalThis.storyteller && storyteller.beginProgrammaticScroll) {
-                    storyteller.beginProgrammaticScroll(targetScrollTop);
-                }
-
-                try {
-                    scroller.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
-                } catch (_) {
-                    scroller.scrollTop = targetScrollTop;
-                }
-
-                return true;
-            })();
-        """)
     }
 
     fileprivate func isScrollProgressionVisible(progression: Double) async -> Bool? {
@@ -1788,19 +1769,15 @@ extension EPUBView: WKScriptMessageHandler {
                           let data = json.data(using: .utf8),
                           let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
                     onSelection(payload)
-                case "storytellerNavPrev":
+                case "storytellerNavPrev", "storytellerNavNext":
                     guard !self.tapsAreSuppressed else { return }
-                    if self.navigationTapsSuppressed {
+                    // A side tap only navigates where navigating is all it could
+                    // mean - at the very edge of a chapter. Anywhere else it is a
+                    // tap like any other, and the bottom bar takes it.
+                    let forward = message.name == "storytellerNavNext"
+                    let navigated = await self.layoutBehavior().handleEdgeTap(on: self, forward: forward)
+                    if !navigated {
                         self.onMiddleTouch()
-                    } else {
-                        await self.layoutBehavior().goBackwardFromScript(on: self)
-                    }
-                case "storytellerNavNext":
-                    guard !self.tapsAreSuppressed else { return }
-                    if self.navigationTapsSuppressed {
-                        self.onMiddleTouch()
-                    } else {
-                        await self.layoutBehavior().goForwardFromScript(on: self)
                     }
                 case "storytellerScroll":
                     guard let direction = message.body as? String else { return }
@@ -1950,6 +1927,9 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // the menu that opens must not have to fight a page turn or the player
                 // sliding back in behind it.
                 if (storyteller.decorationAtPoint(event.clientX, event.clientY)) return;
+                // Where the tap fell is all this reports. Whether the side zones
+                // mean anything is the native side's call: they only navigate at
+                // the edge of a chapter, and otherwise fall back to a plain tap.
                 if (event.clientX <= window.innerWidth * 0.2) {
                     window.webkit.messageHandlers.storytellerNavPrev.postMessage(null);
                 } else if (event.clientX >= window.innerWidth * 0.8) {
@@ -2228,7 +2208,64 @@ extension EPUBView: EPUBNavigatorDelegate {
                 let after = text.slice(end, Math.min(text.length, end + 200));
                 const wordEnd = Array.from(after.matchAll(/\\p{L}\\P{L}/gu)).pop();
                 if (wordEnd !== undefined && wordEnd.index > 1) after = after.slice(0, wordEnd.index + 1);
-                return { highlight: text.slice(start, end), before: before, after: after };
+                const context = storyteller.blockContext(text, start, end);
+                return {
+                    highlight: text.slice(start, end),
+                    before: before,
+                    after: after,
+                    contextBefore: context ? context.before : null,
+                    contextAfter: context ? context.after : null,
+                };
+            }
+
+            // The nearest ancestor that starts a line of its own. Found by
+            // computed display, never by tag name: a book may make its
+            // paragraphs out of anything at all.
+            storyteller.blockAncestor = function blockAncestor(node) {
+                let element = node.nodeType === 1 ? node : node.parentElement;
+                while (element && element !== document.body) {
+                    const display = getComputedStyle(element).display;
+                    // 'inline-block' and 'inline-flex' still sit in the line.
+                    if (display && display.indexOf('inline') !== 0 && display !== 'contents') return element;
+                    element = element.parentElement;
+                }
+                return document.body;
+            }
+
+            // The context the highlights list shows, cut at the paragraph.
+            //
+            // The `before`/`after` above are Readium's own cut and cannot move:
+            // they are what re-anchors the quote onto the document later. But
+            // they run straight through paragraph boundaries, because
+            // `textContent` glues blocks together with nothing in between - an
+            // epigraph and the chapter opening after it come back as one
+            // unbroken sentence. So this walks out to the enclosing block
+            // instead, which is the boundary the reader actually sees.
+            //
+            // A book with no block structure to speak of could hand us the whole
+            // chapter, hence the ceiling; a cut there is marked with an ellipsis
+            // so the list knows it is not looking at a real paragraph start.
+            storyteller.blockContext = function blockContext(text, start, end) {
+                const range = storyteller.rangeOfSpan(start, end);
+                if (!range) return null;
+                const startBlock = storyteller.blockAncestor(range.startContainer);
+                const endBlock = storyteller.blockAncestor(range.endContainer);
+                const blockStart = storyteller.textOffsetOfPoint(startBlock, 0);
+                const blockEnd = storyteller.textOffsetOfPoint(endBlock, endBlock.childNodes.length);
+                if (blockStart === null || blockEnd === null) return null;
+
+                const limit = 400;
+                let before = text.slice(Math.max(Math.min(blockStart, start), start - limit), start);
+                if (blockStart < start - limit) {
+                    const wordStart = before.search(/\\P{L}\\p{L}/u);
+                    before = '\\u2026' + (wordStart === -1 ? before : before.slice(wordStart + 1));
+                }
+                let after = text.slice(end, Math.min(Math.max(blockEnd, end), end + limit));
+                if (blockEnd > end + limit) {
+                    const wordEnd = Array.from(after.matchAll(/\\p{L}\\P{L}/gu)).pop();
+                    after = (wordEnd === undefined ? after : after.slice(0, wordEnd.index + 1)) + '\\u2026';
+                }
+                return { before: before, after: after };
             }
 
             // Reported after the dust settles, never per event: selecting a

@@ -334,7 +334,6 @@ export type EPUBViewRef = {
   getFragmentPageProportion: (
     fragmentId: string,
   ) => Promise<FragmentPageProportion | null>
-  setNavigationTapsSuppressed: (suppressed: boolean) => Promise<void>
   /**
    * Announces a chapter the reader asked for - from the table of contents, or
    * a search result. It goes through even while the narration recentering is
@@ -347,11 +346,20 @@ export type EPUBViewRef = {
    * as a JSON `HighlightGeometry`.
    */
   getHighlightGeometry: () => Promise<string | null>
-  /** Turns a span back into a locator that can be stored. */
+  /**
+   * Turns a span back into a locator that can be stored, along with the
+   * paragraph it sits in - the context the highlights list shows. The
+   * locator's own before/after are Readium's anchor and stop at 200
+   * characters, so they cannot stand in for it.
+   */
   buildHighlightLocator: (
     start: number,
     end: number,
-  ) => Promise<ReadiumLocator | null>
+  ) => Promise<{
+    locator: ReadiumLocator
+    contextBefore?: string
+    contextAfter?: string
+  } | null>
   clearTextSelection: () => Promise<void>
   /**
    * Scrolls a highlight into view. False while the chapter holding it is not

@@ -53,6 +53,10 @@ import {
   down as insertNarrationRecenterDelayPreferenceDown,
   up as insertNarrationRecenterDelayPreferenceUp,
 } from "./1788307200000_insert_narration_recenter_delay_preference"
+import {
+  down as addContextToHighlightDown,
+  up as addContextToHighlightUp,
+} from "./1788393600000_add_context_to_highlight"
 
 export const migrations = {
   "1757893743063_init": {
@@ -112,5 +116,9 @@ export const migrations = {
   "1788307200000_insert_narration_recenter_delay_preference": {
     up: insertNarrationRecenterDelayPreferenceUp,
     down: insertNarrationRecenterDelayPreferenceDown,
+  },
+  "1788393600000_add_context_to_highlight": {
+    up: addContextToHighlightUp,
+    down: addContextToHighlightDown,
   },
 }

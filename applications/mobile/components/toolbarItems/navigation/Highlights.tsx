@@ -21,27 +21,35 @@ import {
 import { type UUID } from "@/uuid"
 
 /**
- * Readium hands us up to 200 characters on either side of the highlight, cropped
- * at a word boundary (`locatorTextForSpan` in EPUBView.swift). We want the
- * sentence the highlight sits in, so we cut that context back to the nearest
- * sentence boundary on each side.
+ * The passage shown around a highlight, cut back to the sentence it sits in.
  *
- * A boundary is terminal punctuation, plus any closing quote or bracket that
- * belongs to it, followed by whitespace. Requiring the next word to start with a
- * capital (or a quote) keeps abbreviations - "Mr. Halleck", "J. R. R." - from
- * splitting the sentence in two.
+ * The text comes from one of two places. New highlights carry the paragraph
+ * they were made in, captured at the time (`blockContext` in EPUBView.swift).
+ * Older ones only have the locator's own before/after - Readium's anchor, a
+ * flat 200 characters that runs straight through paragraph boundaries - so
+ * they can start mid-sentence, or in the block before.
  *
- * When no boundary is in reach, the sentence runs past what Readium gave us:
- * we show the whole context and mark the cut with an ellipsis.
+ * `whole` says which: a paragraph starts and ends where it says it does, so
+ * finding no sentence boundary in it means the sentence simply is the
+ * paragraph. An anchor cut with no boundary in it was truncated, and says so
+ * with an ellipsis.
  */
 const SENTENCE_END = /[.!?\u2026]["'\u201d\u2019\u00bb)\]]*/
 
-function sentenceBefore(before: string) {
+/**
+ * What a sentence may start with. Requiring a capital is what keeps "Mr." and
+ * "J. R. R." from splitting a sentence in two - but a sentence can also open
+ * on a quote, a bracket or a dash, and an attribution line ("- Princess
+ * Irulan") opens on a dash every time.
+ */
+const SENTENCE_START = `["'\u201c\u2018\u00ab(\\[\u2014\u2013\\-\\p{Lu}]`
+
+function sentenceBefore(before: string, whole: boolean) {
   const collapsed = before.replace(/\s+/g, " ")
   if (!collapsed.trim()) return ""
 
   const boundary = new RegExp(
-    `${SENTENCE_END.source}\\s+(?=["'\u201c\u2018\u00ab(\\p{Lu}])`,
+    `${SENTENCE_END.source}\\s+(?=${SENTENCE_START})`,
     "gu",
   )
 
@@ -50,18 +58,18 @@ function sentenceBefore(before: string) {
     start = (match.index ?? 0) + match[0].length
   }
 
-  if (start === -1) return `\u2026${collapsed.trimStart()}`
-  return collapsed.slice(start)
+  if (start !== -1) return collapsed.slice(start)
+  return whole ? collapsed.trimStart() : `\u2026${collapsed.trimStart()}`
 }
 
-function sentenceAfter(after: string) {
+function sentenceAfter(after: string, whole: boolean) {
   const collapsed = after.replace(/\s+/g, " ")
   if (!collapsed.trim()) return ""
 
   const end = new RegExp(`${SENTENCE_END.source}(?=\\s|$)`, "u").exec(collapsed)
 
-  if (!end) return `${collapsed.trimEnd()}\u2026`
-  return collapsed.slice(0, end.index + end[0].length)
+  if (end) return collapsed.slice(0, end.index + end[0].length)
+  return whole ? collapsed.trimEnd() : `${collapsed.trimEnd()}\u2026`
 }
 
 interface Props {
@@ -139,7 +147,12 @@ export function Highlights({ bookUuid, onClose }: Props) {
               style={{ fontFamily: preferences?.typography?.fontFamily }}
             >
               <Text className="text-muted-foreground text-sm leading-6">
-                {sentenceBefore(highlight.locator.text?.before ?? "")}
+                {sentenceBefore(
+                  highlight.context?.before ??
+                    highlight.locator.text?.before ??
+                    "",
+                  highlight.context !== null,
+                )}
               </Text>
               <Text
                 className="text-sm leading-6"
@@ -151,7 +164,12 @@ export function Highlights({ bookUuid, onClose }: Props) {
                 {highlight.locator.text?.highlight ?? ""}
               </Text>
               <Text className="text-muted-foreground text-sm leading-6">
-                {sentenceAfter(highlight.locator.text?.after ?? "")}
+                {sentenceAfter(
+                  highlight.context?.after ??
+                    highlight.locator.text?.after ??
+                    "",
+                  highlight.context !== null,
+                )}
               </Text>
             </Text>
           </Button>
