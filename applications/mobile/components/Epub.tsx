@@ -464,7 +464,7 @@ export function Epub({ book, format, locator }: Props) {
           fontFamily={preferences?.typography?.fontFamily}
           marginLeft={preferences?.layout.marginLeft}
           marginRight={preferences?.layout.marginRight}
-          marginTop={Math.round(toolbarHeight)}
+          toolbarInset={Math.round(toolbarHeight)}
           readaloudColor={preferences?.readaloudColor}
           readaloudDecoratorStyle={preferences?.readaloudDecoratorStyle}
           scrollMode

@@ -40,7 +40,7 @@ struct Props {
     var paragraphIndent: Double?
     var marginLeft: Int?
     var marginRight: Int?
-    var marginTop: Int?
+    var toolbarInset: Int?
     var marginBottom: Int?
     var scrollMode: Bool?
 }
@@ -65,7 +65,7 @@ struct FinalizedProps {
     var paragraphIndent: Double
     var marginLeft: Int
     var marginRight: Int
-    var marginTop: Int
+    var toolbarInset: Int
     var marginBottom: Int
     var scrollMode: Bool
 }
@@ -586,7 +586,7 @@ class EPUBView: ExpoView {
             paragraphIndent: pendingProps.paragraphIndent ?? oldProps?.paragraphIndent ?? 1.0,
             marginLeft: pendingProps.marginLeft ?? oldProps?.marginLeft ?? 0,
             marginRight: pendingProps.marginRight ?? oldProps?.marginRight ?? 0,
-            marginTop: pendingProps.marginTop ?? oldProps?.marginTop ?? 0,
+            toolbarInset: pendingProps.toolbarInset ?? oldProps?.toolbarInset ?? 0,
             marginBottom: pendingProps.marginBottom ?? oldProps?.marginBottom ?? 0,
             scrollMode: pendingProps.scrollMode ?? oldProps?.scrollMode ?? false
         )
@@ -632,10 +632,10 @@ class EPUBView: ExpoView {
             setCssVar("--st-padding-right", "\(finalProps.marginRight)px")
         }
 
-        if finalProps.marginTop != oldProps?.marginTop {
+        if finalProps.toolbarInset != oldProps?.toolbarInset {
             // Still stamped: the injected script needs to know how much of the
             // viewport the toolbar covers to place the reading anchor.
-            setCssVar("--st-padding-top", "\(finalProps.marginTop)px")
+            setCssVar("--st-padding-top", "\(finalProps.toolbarInset)px")
             applyTopContentInset()
         }
 
@@ -854,7 +854,7 @@ class EPUBView: ExpoView {
     func applyReadingStyleVars() {
         setCssVar("--st-padding-left", "\(props!.marginLeft)px")
         setCssVar("--st-padding-right", "\(props!.marginRight)px")
-        setCssVar("--st-padding-top", "\(props!.marginTop)px")
+        setCssVar("--st-padding-top", "\(props!.toolbarInset)px")
         setCssVar("--st-padding-bottom", "\(props!.marginBottom)px")
         setCssVar("--st-para-spacing", "\(props!.paragraphSpacing)rem")
         setCssVar("--st-text-align", cssTextAlign(props!.textAlign))
@@ -1802,7 +1802,7 @@ extension EPUBView: EPUBNavigatorDelegate {
     /// the document instead would put a stretch of blank *inside* the page, which
     /// the reader can scroll up into.
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
-        return UIEdgeInsets(top: CGFloat(props?.marginTop ?? 0), left: 0, bottom: 0, right: 0)
+        return UIEdgeInsets(top: CGFloat(props?.toolbarInset ?? 0), left: 0, bottom: 0, right: 0)
     }
 
     /// Readium only recomputes the inset when its own settings change, and the
@@ -1821,7 +1821,7 @@ extension EPUBView: EPUBNavigatorDelegate {
     /// zero, so writing one here would count the toolbar twice.
     func applyTopContentInset() {
         guard props?.scrollMode == true else { return }
-        let top = CGFloat(props?.marginTop ?? 0)
+        let top = CGFloat(props?.toolbarInset ?? 0)
         for webView in spreadWebViews() {
             let scrollView = webView.scrollView
             guard scrollView.contentInset.top != top else { continue }
@@ -2668,7 +2668,7 @@ extension EPUBView: EPUBNavigatorDelegate {
             storyteller.applyReadingStyle({
                 '--st-padding-left': '\(props!.marginLeft)px',
                 '--st-padding-right': '\(props!.marginRight)px',
-                '--st-padding-top': '\(props!.marginTop)px',
+                '--st-padding-top': '\(props!.toolbarInset)px',
                 '--st-padding-bottom': '\(props!.marginBottom)px',
                 '--st-para-spacing': '\(props!.paragraphSpacing)rem',
                 '--st-text-align': '\(cssTextAlign(props!.textAlign))',

@@ -396,8 +396,8 @@ public class ReadiumModule: Module {
                 view.pendingProps.marginRight = prop
             }
 
-            Prop("marginTop") { (view: EPUBView, prop: Int?) in
-                view.pendingProps.marginTop = prop
+            Prop("toolbarInset") { (view: EPUBView, prop: Int?) in
+                view.pendingProps.toolbarInset = prop
             }
 
             Prop("marginBottom") { (view: EPUBView, prop: Int?) in

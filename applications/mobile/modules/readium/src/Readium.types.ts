@@ -264,7 +264,19 @@ export type EPUBViewProps = {
   customFonts?: CustomFont[] | undefined
   marginLeft?: number | undefined
   marginRight?: number | undefined
-  marginTop?: number | undefined
+  /**
+   * Height the floating toolbar covers, reserved through Readium's content
+   * inset so nothing scrolls above the start of a chapter. Not a reading
+   * margin: it is the measured height of the bar, and there is no preference
+   * behind it.
+   *
+   * Not named `marginTop`, which it used to be: React Native reads that name as
+   * a Yoga layout prop on a host component, so the value was *also* applied as
+   * a real margin. Measured - the native view sat at 91 inside a parent at 0 -
+   * so the bar's height was reserved twice, once by the phantom margin and once
+   * by the inset. Keep any new prop here clear of layout prop names.
+   */
+  toolbarInset?: number | undefined
   marginBottom?: number | undefined
   onHighlightTap?: (
     event: NativeSyntheticEvent<{
