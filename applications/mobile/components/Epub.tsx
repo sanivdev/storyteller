@@ -177,6 +177,53 @@ export function Epub({ book, format, locator }: Props) {
     }
   }, [pendingHighlightScroll, book.uuid, dispatch])
 
+  // A search result tapped in the sheet is marked in blue and brought to the
+  // same height as a highlight picked out of the list. The mark can only be
+  // measured once the chapter holding it is laid out, so keep asking - the same
+  // way, and for the same reason, as the highlight above.
+  const pendingSearchMark = useAppSelector(
+    (state) => state.bookshelf.pendingSearchMark,
+  )
+
+  useEffect(() => {
+    if (!pendingSearchMark) return
+    if (pendingSearchMark.bookUuid !== book.uuid) return
+
+    let cancelled = false
+    let timeout: ReturnType<typeof setTimeout> | null = null
+
+    async function attempt(attemptsLeft: number) {
+      if (cancelled) return
+
+      let scrolled = false
+      try {
+        await epubViewRef.current?.showSearchResult(pendingSearchMark!.locator)
+        scrolled =
+          (await epubViewRef.current?.scrollSearchResultIntoView()) ?? false
+      } catch {
+        // The reader can go away while we are still asking - the book closed,
+        // the view rebuilt - and there is nothing left to mark.
+        dispatch(bookshelfSlice.actions.searchMarkCompleted())
+        return
+      }
+      if (cancelled) return
+
+      if (scrolled || attemptsLeft === 0) {
+        dispatch(bookshelfSlice.actions.searchMarkCompleted())
+        return
+      }
+
+      timeout = setTimeout(() => void attempt(attemptsLeft - 1), 250)
+    }
+
+    void attempt(20)
+
+    return () => {
+      cancelled = true
+      if (timeout) clearTimeout(timeout)
+    }
+  }, [pendingSearchMark, book.uuid, dispatch])
+
   // Leaving for the library tears this reader down, and coming back rebuilds it
   // from the saved locator - which only names an element, and lands it a third
   // of the way down the screen where the narration wants it. So keep track of

@@ -74,6 +74,8 @@ export const navItemPressed = createAction(
     currentLocator?: ReadiumLocator | undefined
     /** Set when the item is a highlight, so the reader can scroll to the words. */
     highlightUuid?: UUID | undefined
+    /** Set when the item is a search result, so its words are marked in blue. */
+    searchResult?: boolean | undefined
   }) => ({ payload }),
 )
 

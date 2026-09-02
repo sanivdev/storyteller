@@ -334,7 +334,27 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
 class EPUBView: ExpoView {
     static weak var current: EPUBView?
 
-    private let templates = HTMLDecorationTemplate.defaultTemplates()
+    /// The blue a search result is painted in, the way Books marks one: opaque,
+    /// and drawn *behind* the text so the words keep their own colour. The
+    /// default highlight template paints over the text at 30% instead, which
+    /// can't reach this tone whatever tint it is given.
+    static let searchResultStyleId: Decoration.Style.Id = "storytellerSearchResult"
+    static let searchResultTint = UIColor(red: 156 / 255, green: 195 / 255, blue: 213 / 255, alpha: 1)
+    private static let searchResultDecorationId = "storyteller-search-result"
+    private static let searchResultGroup = "search"
+
+    private let templates: [Decoration.Style.Id: HTMLDecorationTemplate] = {
+        var templates = HTMLDecorationTemplate.defaultTemplates()
+        templates[EPUBView.searchResultStyleId] = .highlight(
+            defaultTint: EPUBView.searchResultTint,
+            padding: UIEdgeInsets(top: 0, left: 1, bottom: 0, right: 1),
+            lineWeight: 2,
+            cornerRadius: 3,
+            alpha: 1,
+            experimentalPositioning: true
+        )
+        return templates
+    }()
     let onLocatorChange = EventDispatcher()
     let onMiddleTouch = EventDispatcher()
     let onDoubleTouch = EventDispatcher()
@@ -1368,6 +1388,74 @@ class EPUBView: ExpoView {
         navigator?.apply(decorations: [], in: "overlay")
     }
 
+    // ------------------------------------------------------------------
+    // The search result mark.
+    //
+    // A result tapped in the search sheet is marked, not selected: no native
+    // handles, no callout menu, nothing to dismiss. It is a pointer, so it goes
+    // away the moment the reader moves - and only that: the scroll, the tap or
+    // the selection that wipes it still does its own job.
+    // ------------------------------------------------------------------
+
+    /// Guards the mark against the scrolling its own arrival causes. Readium
+    /// scrolls to the result on its own before we recentre it, and the page
+    /// moving under the reader is not the reader moving the page.
+    private var searchResultSettledAt: Date = .distantPast
+    private var searchResultShown = false
+
+    func showSearchResult(locator: Locator) {
+        searchResultShown = true
+        searchResultSettledAt = Date().addingTimeInterval(1.5)
+
+        let decoration = Decoration(
+            id: EPUBView.searchResultDecorationId,
+            locator: locator,
+            style: Decoration.Style(
+                id: EPUBView.searchResultStyleId,
+                config: Decoration.Style.HighlightConfig(
+                    tint: EPUBView.searchResultTint,
+                    isActive: false
+                )
+            )
+        )
+
+        navigator?.apply(decorations: [decoration], in: EPUBView.searchResultGroup)
+    }
+
+    func clearSearchResult() {
+        guard searchResultShown, Date() > searchResultSettledAt else { return }
+
+        searchResultShown = false
+        navigator?.apply(decorations: [], in: EPUBView.searchResultGroup)
+    }
+
+    /// Brings the marked words onto the screen, at the height a narrated
+    /// sentence lands at rather than the top edge under the toolbar, where
+    /// Readium's own navigation leaves them. False while the chapter holding
+    /// the result isn't drawn yet, so the caller can wait.
+    func scrollSearchResultIntoView() async -> Bool {
+        guard let epubNav = navigator else { return false }
+
+        let result = await epubNav.evaluateJavaScript("""
+            (function() {
+                if (!globalThis.storyteller || !storyteller.scrollSearchResultIntoView) return false;
+                return storyteller.scrollSearchResultIntoView();
+            })();
+        """)
+
+        switch result {
+        case .success(let value):
+            let scrolled = (value as? Bool) ?? false
+            // The smooth scroll runs on past this call; the scroll events it
+            // sends must not read as the reader taking over.
+            if scrolled { searchResultSettledAt = Date().addingTimeInterval(1.5) }
+            return scrolled
+        case .failure(let error):
+            print(error)
+            return false
+        }
+    }
+
     /// Drops a recentering that was postponed by the reader's own scrolling.
     func cancelPendingRecenter() {
         guard let navigator else { return }
@@ -1653,7 +1741,25 @@ extension EPUBView: UIGestureRecognizerDelegate {
 }
 
 extension EPUBView: WKScriptMessageHandler {
+    /// Everything the reader can do to the page themselves. Any of them puts a
+    /// search result mark away, before the message goes on to be handled as it
+    /// always was.
+    private static let searchResultDismissingMessages: Set<String> = [
+        "storytellerUserScroll",
+        "storytellerScroll",
+        "storytellerDoubleClick",
+        "storytellerMiddleTouch",
+        "storytellerNavPrev",
+        "storytellerNavNext",
+        "storytellerSelectionChanged",
+        "storytellerSelectionCleared",
+    ]
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) -> Void {
+        if EPUBView.searchResultDismissingMessages.contains(message.name) {
+            clearSearchResult()
+        }
+
         // Handled before the task: it only stamps a date, and the cooldown it
         // feeds is read synchronously when props change.
         if message.name == "storytellerUserScroll" {
@@ -2070,6 +2176,24 @@ extension EPUBView: EPUBNavigatorDelegate {
             // top edge under the toolbar, where Readium's own scroll leaves it.
             storyteller.scrollHighlightIntoView = function scrollHighlightIntoView(id) {
                 const item = storyteller.highlightItems().find((candidate) => candidate.decoration.id === id);
+                if (!item) return false;
+
+                storyteller.scrollElementIntoView(item.range, false, 'place');
+                return true;
+            }
+
+            // The words a search result matched, marked in their own decoration
+            // group so the reader's highlights are left alone. Only ever one at
+            // a time, and only while the chapter holding it is drawn.
+            storyteller.searchResultItem = function searchResultItem() {
+                if (!globalThis.readium || !readium.getDecorations) return null;
+                const group = readium.getDecorations('search');
+                if (!group || !group.items) return null;
+                return group.items.find((item) => item && item.range && item.decoration) || null;
+            }
+
+            storyteller.scrollSearchResultIntoView = function scrollSearchResultIntoView() {
+                const item = storyteller.searchResultItem();
                 if (!item) return false;
 
                 storyteller.scrollElementIntoView(item.range, false, 'place');

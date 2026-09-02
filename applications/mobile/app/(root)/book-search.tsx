@@ -67,6 +67,7 @@ export default function BookSearchScreen() {
         locator,
         timestamp: Date.now(),
         currentLocator: book.position?.locator,
+        searchResult: true,
       }),
     )
 

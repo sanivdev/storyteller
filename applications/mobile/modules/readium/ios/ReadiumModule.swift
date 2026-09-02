@@ -253,6 +253,15 @@ public class ReadiumModule: Module {
                 return await view.scrollHighlightIntoView(id: id)
             }
 
+            AsyncFunction("showSearchResult") { (view: EPUBView, locatorJson: [String : Any]) in
+                guard let locator = try? Locator(json: locatorJson) else { return }
+                view.showSearchResult(locator: locator)
+            }
+
+            AsyncFunction("scrollSearchResultIntoView") { (view: EPUBView) -> Bool in
+                return await view.scrollSearchResultIntoView()
+            }
+
             AsyncFunction("getExactPosition") { (view: EPUBView) -> String? in
                 return await view.getExactPosition()
             }

@@ -884,6 +884,56 @@ Les deux valeurs sont **en dur**, choix explicite du user (« on verra en testan
 
 **Vérifié par le user sur son iPhone.**
 
+### Session du 2026-09-02 — le résultat de recherche marqué en bleu, commité
+
+Demande du user : taper un résultat dans la feuille de recherche le laissait **collé en
+haut de l'écran**, sous la barre d'outils. Il voulait le cadrage d'un highlight tapé dans
+la liste, **le mot marqué en bleu**, et **pas de sélection native** (ni poignées ni menu).
+
+**Trois choses, toutes petites parce que le chemin existait déjà.**
+
+1. **Le cadrage.** Naviguer vers le locator amène la bonne partie du livre mais aligne le
+   fragment en haut du viewport — c'est exactement le défaut déjà décrit pour les
+   highlights (session du 2026-09-01, nuit). Donc le même détour :
+   `storyteller.scrollSearchResultIntoView()` prend le `Range` de la décoration et le
+   passe à `scrollElementIntoView(…, 'place')`, qui pose son centre à
+   `placementAnchorRatio` (35 %). Un `Range` se mesure comme un élément, rien à écrire de
+   plus.
+
+2. **Le bleu.** Un **troisième groupe de décorations**, `search`, à côté de `highlights`
+   et `overlay` (le marqueur de narration) : une seule décoration à la fois, et les
+   highlights du user ne sont jamais touchés.
+
+   Le point qui n'était pas évident : **le gabarit par défaut ne peut pas donner cette
+   couleur.** `HTMLDecorationTemplate.defaultTemplates()` peint un highlight à
+   `alpha: 0.3` **par-dessus** le texte. Sur le fond crème du lecteur, viser le bleu-gris
+   demandé (#9CC3D5) donne une composante rouge **négative** — c'est arithmétiquement
+   hors d'atteinte, quelle que soit la teinte. D'où un **style à part**
+   (`Decoration.Style.Id("storytellerSearchResult")`, ajouté au dictionnaire `templates`),
+   opaque et dessiné **derrière** le texte via `experimentalPositioning: true`
+   (`--decoration-z-index: -1`). Les mots gardent leur couleur, le fond de page reste
+   visible : un enfant de `body` en z-index négatif se peint au-dessus du fond du canvas
+   et sous le texte.
+
+3. **L'effacement.** Le marquage est un pointeur, pas un highlight. Exigence du user :
+   il part au premier geste **sans gêner ce geste**. `clearSearchResult()` est appelé en
+   tête de `userContentController(_:didReceive:)`, avant que le message parte faire son
+   travail : le scroll scrolle, le tap tape, la sélection se pose.
+
+**Le piège qu'il fallait voir venir**, et la seule vraie subtilité du lot : Readium
+scrolle lui-même jusqu'au résultat avant qu'on le recentre, et la page qui bouge sous le
+lecteur ressort du script en `storytellerUserScroll` — le marquage se serait effacé à la
+seconde où il arrivait. D'où `searchResultSettledAt` : 1,5 s de protection posées à
+l'affichage, et **re-posées quand le recentrage réussit**, parce que le défilement fluide
+continue après le retour de l'appel.
+
+Côté TS, `pendingSearchMark` dans le slice (alimenté par `navItemPressed` avec
+`searchResult: true`) et, dans `Epub.tsx`, la même boucle que pour les highlights —
+20 essais toutes les 250 ms — parce que la décoration n'a pas de `Range` tant que son
+chapitre n'est pas dessiné.
+
+**Vérifié par le user sur son iPhone.**
+
 ### Bugs connus, en attente
 
 1. **Import de police personnalisée.** Symptôme (2026-08-30) : le sélecteur de

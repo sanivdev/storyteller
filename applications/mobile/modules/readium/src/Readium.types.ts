@@ -359,6 +359,17 @@ export type EPUBViewRef = {
    */
   scrollHighlightIntoView: (id: UUID) => Promise<boolean>
   /**
+   * Marks the words a search result matched, in blue and behind the text. It is
+   * a pointer, not a selection: no handles, no menu, and the reader's next move
+   * takes it away.
+   */
+  showSearchResult: (locator: ReadiumLocator) => Promise<void>
+  /**
+   * Brings the marked words to the height a narrated sentence lands at. False
+   * while the chapter holding them is not drawn yet.
+   */
+  scrollSearchResultIntoView: () => Promise<boolean>
+  /**
    * Where the page actually sits right now, as a JSON `ExactReadingPosition`:
    * the first visible element and how far its top is from the top of the
    * window. The saved locator only names an element; this says where on the

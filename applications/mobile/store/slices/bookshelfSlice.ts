@@ -39,6 +39,16 @@ export type BookshelfState = {
   /// find the words. The reader component takes it from here and scrolls the
   /// highlight itself into view, once the chapter holding it is drawn.
   pendingHighlightScroll: { bookUuid: UUID; highlightUuid: UUID } | null
+  /// A search result the reader tapped. Its words are marked in blue and
+  /// brought to the height a narrated sentence lands at, the same way a
+  /// highlight picked out of the list is - Readium's own navigation would leave
+  /// them at the top edge, under the toolbar. The timestamp is there so tapping
+  /// the same result twice asks again.
+  pendingSearchMark: {
+    bookUuid: UUID
+    locator: ReadiumLocator
+    timestamp: number
+  } | null
   /// The last place the reader asked to be taken to from a sheet - a chapter in
   /// the table of contents, a search result. The narration stops recentering
   /// the text for a few seconds after the reader scrolls, and that pause also
@@ -82,6 +92,7 @@ const initialState: BookshelfState = {
   footnoteContent: null,
   settingsPreviewPassage: null,
   pendingHighlightScroll: null,
+  pendingSearchMark: null,
   readerNavigationRequest: null,
   readerLocatorWhilePlaying: null,
   readerScrolledWhilePlaying: false,
@@ -94,6 +105,9 @@ export const bookshelfSlice = createSlice({
   reducers: {
     highlightScrollCompleted(state) {
       state.pendingHighlightScroll = null
+    },
+    searchMarkCompleted(state) {
+      state.pendingSearchMark = null
     },
     readerExactPositionObserved(
       state,
@@ -261,10 +275,18 @@ export const bookshelfSlice = createSlice({
       },
     )
     builder.addMatcher(isAnyOf(navItemPressed), (state, action) => {
-      const { bookUuid, currentLocator, highlightUuid } = action.payload
+      const { bookUuid, currentLocator, highlightUuid, searchResult } =
+        action.payload
 
       state.pendingHighlightScroll = highlightUuid
         ? { bookUuid, highlightUuid }
+        : null
+      state.pendingSearchMark = searchResult
+        ? {
+            bookUuid,
+            locator: action.payload.locator,
+            timestamp: action.payload.timestamp,
+          }
         : null
       state.readerNavigationRequest = {
         href: action.payload.locator.href,
