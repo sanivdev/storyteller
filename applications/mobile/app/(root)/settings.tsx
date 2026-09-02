@@ -133,7 +133,11 @@ export default function Settings() {
           </Text>
           <View className="my-3 w-full gap-2">
             <View className="w-full flex-row items-center justify-between gap-4">
-              <Text maxFontSizeMultiplier={1} className="text-lg">
+              <Text
+                maxFontSizeMultiplier={1}
+                numberOfLines={1}
+                className="shrink pr-3 text-lg"
+              >
                 Delay
               </Text>
               <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
@@ -165,7 +169,11 @@ export default function Settings() {
             calls, voice assistants, navigation, etc.).
           </Text>
           <View className="my-3 w-full flex-row items-center gap-10">
-            <Text maxFontSizeMultiplier={1} className="text-lg">
+            <Text
+              maxFontSizeMultiplier={1}
+              numberOfLines={1}
+              className="shrink pr-3 text-lg"
+            >
               Enabled
             </Text>
             <Switch
@@ -184,7 +192,11 @@ export default function Settings() {
           </View>
           <View className="my-3 w-full gap-2">
             <View className="w-full flex-row items-center justify-between gap-4">
-              <Text maxFontSizeMultiplier={1} className="text-lg">
+              <Text
+                maxFontSizeMultiplier={1}
+                numberOfLines={1}
+                className="shrink pr-3 text-lg"
+              >
                 Long break
               </Text>
               <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
@@ -213,7 +225,11 @@ export default function Settings() {
           </View>
           <View className="my-3 w-full gap-2">
             <View className="w-full flex-row items-center justify-between gap-4">
-              <Text maxFontSizeMultiplier={1} className="text-lg">
+              <Text
+                maxFontSizeMultiplier={1}
+                numberOfLines={1}
+                className="shrink pr-3 text-lg"
+              >
                 Interruption
               </Text>
               <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">

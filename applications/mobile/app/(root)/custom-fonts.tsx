@@ -84,7 +84,8 @@ export default function CustomFontListScreen() {
                 <AccordionItem value="item-1" className="bg-background">
                   <AccordionTrigger>
                     <Text
-                      className="text-lg select-none"
+                      numberOfLines={1}
+                      className="shrink text-lg select-none"
                       style={{ fontFamily: font.name }}
                     >
                       {font.name}

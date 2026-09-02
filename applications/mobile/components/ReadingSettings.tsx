@@ -104,32 +104,44 @@ export function ReadingSettings({ bookUuid }: Props) {
       <Text variant="h2" className="border-b-0 pb-0">
         Appearance
       </Text>
-      <View className="my-3 w-full flex-row items-center justify-between">
-        <Text maxFontSizeMultiplier={1} className="text-lg">
-          Dark mode
-        </Text>
-        <ButtonGroup
-          value={preferences.darkMode}
-          onChange={(value: boolean | "auto") => {
-            updateGlobalPreference({ name: "darkMode", value })
-          }}
+      <View className="my-3 w-full gap-2">
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="shrink text-lg"
         >
-          <ButtonGroupButton accessibilityLabel="Use light mode" value={false}>
-            <Text maxFontSizeMultiplier={1}>Light</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton
-            accessibilityLabel="Use device dark mode setting"
-            value="auto"
+          Theme
+        </Text>
+        <View className="w-full flex-row items-center justify-start">
+          <ButtonGroup
+            value={preferences.darkMode}
+            onChange={(value: boolean | "auto") => {
+              updateGlobalPreference({ name: "darkMode", value })
+            }}
           >
-            <Text maxFontSizeMultiplier={1}>Device</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton accessibilityLabel="Use dark mode" value={true}>
-            <Text maxFontSizeMultiplier={1}>Dark</Text>
-          </ButtonGroupButton>
-        </ButtonGroup>
+            <ButtonGroupButton accessibilityLabel="Use light mode" value={false}>
+              <Text maxFontSizeMultiplier={1}>Light</Text>
+            </ButtonGroupButton>
+            <ButtonGroupButton
+              accessibilityLabel="Use device dark mode setting"
+              value="auto"
+            >
+              <Text maxFontSizeMultiplier={1}>Device</Text>
+            </ButtonGroupButton>
+            <ButtonGroupButton accessibilityLabel="Use dark mode" value={true}>
+              <Text maxFontSizeMultiplier={1}>Dark</Text>
+            </ButtonGroupButton>
+          </ButtonGroup>
+        </View>
       </View>
       <View className="my-3 w-full flex-row items-center justify-between">
-        <Text className="text-lg">Light theme</Text>
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="shrink pr-3 text-lg"
+        >
+          Light theme
+        </Text>
         <Select
           value={{
             value: preferences.lightTheme,
@@ -153,7 +165,13 @@ export function ReadingSettings({ bookUuid }: Props) {
         </Select>
       </View>
       <View className="my-3 w-full flex-row items-center justify-between">
-        <Text className="text-lg">Dark theme</Text>
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="shrink pr-3 text-lg"
+        >
+          Dark theme
+        </Text>
         <Select
           value={{
             value: preferences.darkTheme,
@@ -182,14 +200,21 @@ export function ReadingSettings({ bookUuid }: Props) {
           size="flex"
           variant="ghost"
         >
-          <Text className="text-primary group-active:text-primary/80">
+          <Text
+            numberOfLines={1}
+            className="text-primary group-active:text-primary/80 shrink"
+          >
             Manage custom themes
           </Text>
         </Button>
       </Link>
       <View className="my-3 w-full gap-3">
         <View className="w-full flex-row flex-wrap items-center justify-between gap-3">
-          <Text maxFontSizeMultiplier={1.5} className="text-lg">
+          <Text
+            maxFontSizeMultiplier={1.5}
+            numberOfLines={1}
+            className="shrink pr-3 text-lg"
+          >
             Readaloud decoration
           </Text>
           <ButtonGroup
@@ -227,7 +252,11 @@ export function ReadingSettings({ bookUuid }: Props) {
         </View>
         {readaloudDecoratorStyle === "highlight" && (
           <View className="w-full flex-row items-center justify-between gap-4">
-            <Text maxFontSizeMultiplier={1.5} className="text-lg">
+            <Text
+              maxFontSizeMultiplier={1.5}
+              numberOfLines={1}
+              className="shrink pr-3 text-lg"
+            >
               Highlight color
             </Text>
             <ColorPickerDialog
@@ -253,7 +282,11 @@ export function ReadingSettings({ bookUuid }: Props) {
       </Text>
       <View className="my-3 w-full gap-2">
         <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
+          <Text
+            maxFontSizeMultiplier={1}
+            numberOfLines={1}
+            className="shrink pr-3 text-lg"
+          >
             Left margin
           </Text>
           <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
@@ -286,7 +319,11 @@ export function ReadingSettings({ bookUuid }: Props) {
       </View>
       <View className="my-3 w-full gap-2">
         <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
+          <Text
+            maxFontSizeMultiplier={1}
+            numberOfLines={1}
+            className="shrink pr-3 text-lg"
+          >
             Right margin
           </Text>
           <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
@@ -335,7 +372,8 @@ export function ReadingSettings({ bookUuid }: Props) {
             >
               <Text
                 maxFontSizeMultiplier={1.5}
-                className={dirty ? "opacity-50" : "text-primary"}
+                numberOfLines={1}
+                className={cn("shrink", dirty ? "opacity-50" : "text-primary")}
               >
                 Set as defaults
               </Text>
@@ -355,11 +393,13 @@ export function ReadingSettings({ bookUuid }: Props) {
             >
               <Text
                 maxFontSizeMultiplier={1.5}
-                className={
+                numberOfLines={1}
+                className={cn(
+                  "shrink",
                   typographyPreferencesAreDefaults
                     ? "opacity-50"
-                    : "text-primary"
-                }
+                    : "text-primary",
+                )}
               >
                 Reset to defaults
               </Text>
@@ -394,7 +434,11 @@ export function ReadingSettings({ bookUuid }: Props) {
 
       <View className="my-3 w-full gap-2">
         <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
+          <Text
+            maxFontSizeMultiplier={1}
+            numberOfLines={1}
+            className="shrink pr-3 text-lg"
+          >
             Font scaling
           </Text>
           <Text className="shrink-0 text-sm" maxFontSizeMultiplier={1}>
@@ -428,7 +472,11 @@ export function ReadingSettings({ bookUuid }: Props) {
       </View>
       <View className="my-3 w-full gap-2">
         <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
+          <Text
+            maxFontSizeMultiplier={1}
+            numberOfLines={1}
+            className="shrink pr-3 text-lg"
+          >
             Line height
           </Text>
           <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
@@ -462,7 +510,11 @@ export function ReadingSettings({ bookUuid }: Props) {
       </View>
       <View className="my-3 w-full gap-2">
         <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
+          <Text
+            maxFontSizeMultiplier={1}
+            numberOfLines={1}
+            className="shrink pr-3 text-lg"
+          >
             Paragraph spacing
           </Text>
           <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
@@ -495,7 +547,11 @@ export function ReadingSettings({ bookUuid }: Props) {
         />
       </View>
       <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1} className="text-lg">
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="shrink pr-3 text-lg"
+        >
           Justified
         </Text>
         <Switch
@@ -507,7 +563,11 @@ export function ReadingSettings({ bookUuid }: Props) {
         />
       </View>
       <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1} className="text-lg">
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="shrink pr-3 text-lg"
+        >
           Hyphenation
         </Text>
         <Switch
@@ -522,7 +582,11 @@ export function ReadingSettings({ bookUuid }: Props) {
         />
       </View>
       <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1} className="text-lg">
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="shrink pr-3 text-lg"
+        >
           Paragraph indent
         </Text>
         <Switch
@@ -537,7 +601,11 @@ export function ReadingSettings({ bookUuid }: Props) {
         />
       </View>
       <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1.25} className="text-lg">
+        <Text
+          maxFontSizeMultiplier={1.25}
+          numberOfLines={1}
+          className="shrink pr-3 text-lg"
+        >
           Font family
         </Text>
         <Select
@@ -587,7 +655,10 @@ export function ReadingSettings({ bookUuid }: Props) {
           size="flex"
           variant="ghost"
         >
-          <Text className="text-primary group-active:text-primary/80">
+          <Text
+            numberOfLines={1}
+            className="text-primary group-active:text-primary/80 shrink"
+          >
             Manage custom fonts
           </Text>
         </Button>

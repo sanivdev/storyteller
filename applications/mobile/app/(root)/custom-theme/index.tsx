@@ -87,7 +87,9 @@ export default function CustomThemeListScreen() {
               >
                 <Group className="shrink-0 basis-1/2 items-center gap-4">
                   <Icon as={Pencil} size={16} />
-                  <Text className="text-lg">{theme.name}</Text>
+                  <Text numberOfLines={1} className="shrink text-lg">
+                    {theme.name}
+                  </Text>
                 </Group>
                 <Group className="shrink-0 basis-1/2 gap-2">
                   <View

@@ -934,6 +934,81 @@ chapitre n'est pas dessiné.
 
 **Vérifié par le user sur son iPhone.**
 
+### Session du 2026-09-02 — texte en gras d'iOS : libellés coupés, toggles décalés, non commité
+
+Le user a activé **Réglages iOS → Accessibilité → Écran et taille du texte → Texte en
+gras** (préférence personnelle). Dans l'app, les libellés de l'interface étaient
+**coupés net sur le bord droit**, sans points de suspension : « Manage custom themes »,
+« Readaloud decoration », « Highlight color »…
+
+**Deux choses à ne pas confondre.** « Texte en gras » n'est **pas** un agrandissement :
+iOS rend la police système en plus grasse, les glyphes deviennent plus larges, la taille
+de police ne change pas. Les `maxFontSizeMultiplier={1}` déjà posés partout dans les
+réglages bloquent le **Dynamic Type** et ne font **rien** contre le gras. C'est ce qui
+rendait le symptôme surprenant malgré des garde-fous apparemment en place.
+
+La coupe elle-même venait des lignes de réglages : `flex-row items-center
+justify-between` avec un `<Text>` sans `flexShrink`. En React Native, un texte qui n'a
+pas le droit de rétrécir **ne se replie pas** — il déborde et se fait rogner par le bord.
+
+**Correctif (choix du user : tronquer, pas passer à la ligne).** Chaque libellé prend
+`shrink pr-3` + `numberOfLines={1}`, donc une ellipse. Le contrôle de droite ne rétrécit
+pas (`flexShrink: 0` est le défaut RN), c'est bien le texte qui cède. Appliqué à
+`components/ReadingSettings.tsx`, `app/(root)/settings.tsx`,
+`components/SkipIntervalPicker.tsx` (un seul endroit, deux lignes à l'écran),
+`app/(root)/custom-theme/index.tsx` et `app/(root)/custom-fonts.tsx` (le nom d'une
+police y est affiché **dans cette police**, largeur de glyphes inconnue à l'avance).
+
+Retouches d'interface demandées dans la foulée : « Dark mode » renommé **« Theme »** et
+déplacé **au-dessus** de ses trois boutons (Light / Device / Dark), alignés à gauche.
+
+#### Le vrai enseignement : les vues `@expo/ui` hébergées se mesurent trop tard
+
+Symptôme suivant, signalé par le user : les toggles étaient **décalés vers le haut d'une
+demi-hauteur**, **rognés sur leur extrémité droite**, et **se recalaient une seconde plus
+tard** ou dès qu'on les touchait.
+
+Le `Switch` du design system était une vue **SwiftUI** rendue dans un `<Host>`
+(`@expo/ui`). Ce type de vue renvoie sa taille à la mise en page avec une ou plusieurs
+images de retard ; jusque-là sa boîte mesure zéro, et une ligne qui centre ses enfants
+centre donc **une boîte vide** — d'où le décalage et le rognage, puis le recalage au
+premier relayout.
+
+**Deux correctifs ont échoué avant le bon**, les deux consistant à réserver la taille :
+d'abord sur la `View` enveloppante, puis sur le `Host` lui-même (51×31 pt, avec le
+`Slider` comme précédent — lui a un `height: 32` en dur, `slider.tsx`). Ni l'un ni
+l'autre n'a suffi.
+
+**Ce qui a tranché, et c'est le user qui l'a fourni :** « bizarrement, il n'y a pas ce
+problème dans Appearance ». Or les toggles fautifs (*Justified*, *Hyphenation*,
+*Paragraph indent*) **sont** ceux de `ReadingSettings`, rendu à l'intérieur de l'écran
+Settings (`settings.tsx` l. 244). Le même composant, au même endroit du code, correct
+dans un conteneur et faux dans l'autre : aucune taille réservée ne pouvait corriger ça,
+puisque le retard de mesure dépend de la mise en page environnante.
+
+**Correctif retenu :** sur iOS, `components/ui/switch.tsx` rend le `Switch` de **React
+Native** au lieu du `Switch` SwiftUI hébergé. C'est le même `UISwitch` à l'écran (rail
+actif toujours en `--color-primary`), mais avec une taille intrinsèque mesurée dès la
+première image. Le code iOS devenu mort (`BaseIOSSwitch`, `IOSSwitchProps`) est
+supprimé ; la branche Android est intacte. **Vérifié par le user sur son iPhone.**
+
+**Règle à tenir :** un composant `@expo/ui` dans un `<Host>` ne se laisse pas raisonner
+par une taille réservée. Sur iOS, prendre l'équivalent React Native.
+
+**Restent à surveiller, mêmes symptômes possibles :** le `Slider`
+(`components/ui/slider.tsx`) — un curseur a été vu dessiné **par-dessus** le bouton
+« Enable debug logging » en bas de l'écran Settings, non corrigé ; et le `Picker` de
+`components/SkipIntervalPicker.tsx`. Attention : il n'existe pas de `Slider` en standard
+dans React Native, il faudrait `@react-native-community/slider`, donc une dépendance de
+plus **et un rebuild natif**.
+
+**Note de méthode :** le simulateur a été démarré pour vérifier soi-même
+(`com.gabrielvinas.storyteller.dev` — et non `dev.smoores.…` comme l'écrivait ce
+handoff), l'app se branche bien sur le Metro de l'agent, mais `simctl` ne sait pas
+**taper** sur l'écran : le lien profond `storyteller:///settings` ouvre une boîte de
+dialogue « Ouvrir dans Storyteller (dev) ? » qu'il faut valider à la main. Sans moyen de
+cliquer, la vérification visuelle en autonomie s'arrête là.
+
 ### Bugs connus, en attente
 
 1. **Import de police personnalisée.** Symptôme (2026-08-30) : le sélecteur de

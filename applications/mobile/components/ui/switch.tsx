@@ -1,20 +1,16 @@
-import { Host as BaseHost, Switch as ExpoSwitch } from "@expo/ui"
+import { Host as BaseHost } from "@expo/ui"
 import { Switch as BaseComposeSwitch } from "@expo/ui/jetpack-compose"
 import { testID as composeTestID } from "@expo/ui/jetpack-compose/modifiers"
-import {
-  accessibilityLabel as swiftAccessibilityLabel,
-  tint,
-} from "@expo/ui/swift-ui/modifiers"
 import { type ComponentProps } from "react"
-import { type ColorValue, Platform, View } from "react-native"
-import { withUniwind } from "uniwind"
+import {
+  type ColorValue,
+  Platform,
+  Switch as RNSwitch,
+  View,
+} from "react-native"
+import { useCSSVariable, withUniwind } from "uniwind"
 
 import { cn } from "@/lib/utils"
-
-type IOSSwitchProps = ComponentProps<typeof ExpoSwitch> & {
-  accessibilityLabel?: string | undefined
-  tintColor?: ColorValue | undefined
-}
 
 type AndroidSwitchProps = ComponentProps<typeof BaseComposeSwitch> & {
   checkedBorderColor?: ColorValue | undefined
@@ -32,35 +28,6 @@ type Props = {
 }
 
 const Host = withUniwind(BaseHost)
-
-function BaseIOSSwitch({
-  accessibilityLabel,
-  modifiers,
-  tintColor,
-  ...props
-}: IOSSwitchProps) {
-  const switchModifiers = [
-    ...(tintColor ? [tint(tintColor)] : []),
-    ...(accessibilityLabel
-      ? [swiftAccessibilityLabel(accessibilityLabel)]
-      : []),
-    ...(modifiers ?? []),
-  ]
-
-  return (
-    <ExpoSwitch
-      {...props}
-      {...(switchModifiers.length ? { modifiers: switchModifiers } : {})}
-    />
-  )
-}
-
-const IOSSwitch = withUniwind(BaseIOSSwitch, {
-  tintColor: {
-    fromClassName: "tintColorClassName",
-    styleProperty: "color",
-  },
-})
 
 function BaseAndroidSwitch({
   checkedBorderColor,
@@ -107,8 +74,40 @@ export function Switch({
   onCheckedChange,
   testID,
 }: Props) {
+  const primaryColor = useCSSVariable("--color-primary") as string
+
   const androidSwitchModifiers =
     Platform.OS === "android" && testID ? [composeTestID(testID)] : []
+
+  // iOS renders React Native's own Switch rather than the SwiftUI one hosted
+  // by @expo/ui. The hosted view reports its size back to the layout a frame
+  // or more late, and until it does the row lines the switch up against an
+  // empty box: it sits half a switch too high and its right end is clipped,
+  // then snaps into place once something forces a relayout. How late that
+  // happens depends on the surrounding layout, which is why the very same
+  // rows were correct inside the reader's Appearance sheet and wrong on the
+  // Settings screen. React Native's Switch is the same UISwitch with a
+  // measured intrinsic size, so the row is right on the first frame.
+  if (Platform.OS !== "android") {
+    return (
+      <View
+        className={cn(
+          "shrink-0 justify-center",
+          disabled ? "opacity-50" : "opacity-100",
+          className,
+        )}
+      >
+        <RNSwitch
+          accessibilityLabel={accessibilityLabel}
+          value={checked}
+          onValueChange={onCheckedChange}
+          disabled={disabled ?? false}
+          trackColor={{ true: primaryColor }}
+          {...(testID ? { testID } : {})}
+        />
+      </View>
+    )
+  }
 
   return (
     <View
@@ -122,26 +121,15 @@ export function Switch({
       )}
     >
       <Host matchContents className="self-center">
-        {Platform.OS === "android" ? (
-          <AndroidSwitch
-            value={checked}
-            onCheckedChange={onCheckedChange}
-            enabled={!disabled}
-            checkedBorderColorClassName="border-primary"
-            checkedThumbColorClassName="text-primary-foreground"
-            checkedTrackColorClassName="bg-primary"
-            modifiers={androidSwitchModifiers}
-          />
-        ) : (
-          <IOSSwitch
-            value={checked}
-            onValueChange={onCheckedChange}
-            disabled={disabled ?? false}
-            accessibilityLabel={accessibilityLabel}
-            tintColorClassName="text-primary"
-            {...(testID ? { testID } : {})}
-          />
-        )}
+        <AndroidSwitch
+          value={checked}
+          onCheckedChange={onCheckedChange}
+          enabled={!disabled}
+          checkedBorderColorClassName="border-primary"
+          checkedThumbColorClassName="text-primary-foreground"
+          checkedTrackColorClassName="bg-primary"
+          modifiers={androidSwitchModifiers}
+        />
       </Host>
     </View>
   )

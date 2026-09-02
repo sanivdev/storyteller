@@ -49,7 +49,11 @@ export function SkipIntervalPicker({ label, value, onValueChange }: Props) {
 
   return (
     <View className="w-full flex-row items-center justify-between gap-4">
-      <Text maxFontSizeMultiplier={1} className="text-lg">
+      <Text
+        maxFontSizeMultiplier={1}
+        numberOfLines={1}
+        className="shrink pr-3 text-lg"
+      >
         {label}
       </Text>
       <Host matchContents colorScheme={dark ? "dark" : "light"}>
