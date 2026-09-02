@@ -14,10 +14,16 @@ import {
 
 import { Stack } from "./ui/Stack"
 import { Button } from "./ui/button"
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from "./ui/dialog"
+import { Dialog, DialogClose, DialogContent } from "./ui/dialog"
 import { Icon } from "./ui/icon"
 import { Input } from "./ui/input"
 import { Text } from "./ui/text"
+
+/** "AudibleSans-Lt.ttf" -> "AudibleSans-Lt" */
+function fontNameFromFilename(filename: string) {
+  const extDot = filename.lastIndexOf(".")
+  return extDot > 0 ? filename.slice(0, extDot) : filename
+}
 
 export function FontLoader() {
   const [loadedFont, setLoadedFont] =
@@ -28,110 +34,116 @@ export function FontLoader() {
   const [showFontName, setShowFontName] = useState(false)
   const [fontName, setFontName] = useState("")
 
+  function reset() {
+    setShowFontName(false)
+    setLoadedFont(null)
+    setFontName("")
+  }
+
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button
-          accessibilityLabel="Add custom font"
-          className="w-full flex-row items-center sm:w-full"
-          variant="ghost"
-          size="icon"
-          onPress={async () => {
-            const result = await DocumentPicker.getDocumentAsync({
-              type: [
-                "application/x-font-ttf",
-                "font/ttf",
-                "application/x-font-otf",
-                "font/otf",
-              ],
-              copyToCacheDirectory: true,
-            })
+    // Controlled on purpose: the document picker is a native modal, so the
+    // dialog must only open once a file has actually been picked. Letting
+    // DialogTrigger toggle it on press opened it behind the picker, and the
+    // empty content was unmounted before the user ever saw it.
+    <Dialog
+      open={showFontName}
+      onOpenChange={(open) => {
+        if (!open) reset()
+      }}
+    >
+      <Button
+        accessibilityLabel="Add custom font"
+        className="w-full flex-row items-center sm:w-full"
+        variant="ghost"
+        size="icon"
+        onPress={async () => {
+          const result = await DocumentPicker.getDocumentAsync({
+            type: [
+              "application/x-font-ttf",
+              "font/ttf",
+              "application/x-font-otf",
+              "font/otf",
+            ],
+            copyToCacheDirectory: true,
+          })
 
-            const newFont = result.assets?.[0]
-            if (!newFont) return
+          const newFont = result.assets?.[0]
+          if (!newFont) return
 
-            setLoadedFont(newFont)
-            setShowFontName(true)
-          }}
-        >
-          <Icon as={PlusIcon} size={16} />
-          <Text> Custom font</Text>
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="w-screen max-w-[400px]">
-        {showFontName && (
-          <Stack className="gap-4">
-            <Text variant="h2">Adding new font</Text>
-            <Text className="font-semibold">{loadedFont?.name}</Text>
-            <Text>Font name:</Text>
-            <Input
-              accessibilityLabel="Custom font name"
-              value={fontName}
-              onChangeText={setFontName}
-            />
-            <View className="flex-row justify-between">
-              <DialogClose asChild>
-                <Button
-                  accessibilityLabel="Cancel adding custom font"
-                  variant="secondary"
-                  onPress={() => {
-                    setShowFontName(false)
-                    setLoadedFont(null)
-                    setFontName("")
-                  }}
-                >
-                  <Text>Cancel</Text>
-                </Button>
-              </DialogClose>
-              <DialogClose asChild>
-                <Button
-                  accessibilityLabel="Save custom font"
-                  disabled={!fontName}
-                  onPress={async () => {
-                    setShowFontName(false)
-                    setLoadedFont(null)
-                    setFontName("")
+          setLoadedFont(newFont)
+          setFontName(fontNameFromFilename(newFont.name))
+          setShowFontName(true)
+        }}
+      >
+        <Icon as={PlusIcon} size={16} />
+        <Text> Custom font</Text>
+      </Button>
+      <DialogContent className="max-w-[400px]">
+        <Stack className="gap-4">
+          <Text variant="h2">Adding new font</Text>
+          <Text className="font-semibold">{loadedFont?.name}</Text>
+          <Text>Font name:</Text>
+          <Input
+            accessibilityLabel="Custom font name"
+            value={fontName}
+            onChangeText={setFontName}
+          />
+          <View className="flex-row justify-between">
+            <DialogClose asChild>
+              <Button
+                accessibilityLabel="Cancel adding custom font"
+                variant="secondary"
+                onPress={reset}
+              >
+                <Text>Cancel</Text>
+              </Button>
+            </DialogClose>
+            <DialogClose asChild>
+              <Button
+                accessibilityLabel="Save custom font"
+                disabled={!fontName}
+                onPress={async () => {
+                  reset()
 
-                    if (!loadedFont) return
+                  if (!loadedFont) return
 
-                    const type = loadedFont.mimeType?.includes("ttf")
-                      ? "ttf"
-                      : "otf"
-                    const filename = `${fontName.replaceAll(" ", "_")}.${type}`
-                    const customFontUrl = getCustomFontUrl(filename)
+                  const type = loadedFont.mimeType?.includes("ttf")
+                    ? "ttf"
+                    : "otf"
+                  const filename = `${fontName.replaceAll(" ", "_")}.${type}`
+                  const customFontUrl = getCustomFontUrl(filename)
 
-                    await ensureFontsDirectory()
+                  await ensureFontsDirectory()
 
-                    await FileSystem.copyAsync({
-                      from: loadedFont.uri,
-                      to: customFontUrl,
-                    })
+                  await FileSystem.copyAsync({
+                    from: loadedFont.uri,
+                    to: customFontUrl,
+                  })
 
-                    await Fonts.loadAsync({
-                      [fontName]: { uri: customFontUrl },
-                    })
+                  await Fonts.loadAsync({
+                    [fontName]: { uri: customFontUrl },
+                  })
 
-                    const currentFonts = await getPreference("customFonts")
+                  const currentFonts = await getPreference("customFonts")
 
-                    await updatePreference({
-                      name: "customFonts",
-                      value: [
-                        ...currentFonts,
-                        {
-                          name: fontName,
-                          filename,
-                          type,
-                        },
-                      ],
-                    })
-                  }}
-                >
-                  <Text>Save</Text>
-                </Button>
-              </DialogClose>
-            </View>
-          </Stack>
-        )}
+                  await updatePreference({
+                    name: "customFonts",
+                    value: [
+                      ...currentFonts,
+                      {
+                        name: fontName,
+                        filename,
+                        type,
+                      },
+                    ],
+                  })
+                }}
+              >
+                <Text>Save</Text>
+              </Button>
+            </DialogClose>
+          </View>
+        </Stack>
       </DialogContent>
     </Dialog>
   )

@@ -67,6 +67,12 @@ export default function CustomThemeListScreen() {
                     name: "colorThemes",
                     value: colorThemes.filter((_, i) => i !== index),
                   })
+                  // Otherwise Custom mode keeps pointing at a theme that is
+                  // gone, and silently falls back to Light with no way to see
+                  // why the selection looks stuck.
+                  if (preferences.customTheme === theme.name) {
+                    updatePreference({ name: "customTheme", value: "" })
+                  }
                 }}
               >
                 <Icon as={Trash2} size={24} className="text-white" />

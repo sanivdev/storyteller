@@ -16,8 +16,8 @@ import BaseColorPicker, {
 import { withUniwind } from "uniwind"
 
 import { type ColorTheme } from "@/database/preferencesTypes"
+import { isDarkColor } from "@/lib/colorTheme"
 
-import { ButtonGroup, ButtonGroupButton } from "./ui/ButtonGroup"
 import { Group } from "./ui/Group"
 import { Button } from "./ui/button"
 import { Icon } from "./ui/icon"
@@ -49,7 +49,6 @@ export function CustomThemeEditor({
   const [foreground, setForeground] = useState(initialTheme.foreground)
   const [background, setBackground] = useState(initialTheme.background)
   const [name, setName] = useState(initialTheme.name)
-  const [isDark, setIsDark] = useState(initialTheme.isDark)
 
   const trimmedName = name.trim()
   const isDuplicateName = existingNames.some((n) => n === trimmedName)
@@ -76,14 +75,6 @@ export function CustomThemeEditor({
         <Text variant="h2" style={{ color: foreground }}>
           Custom theme
         </Text>
-        <ButtonGroup value={isDark} onChange={setIsDark}>
-          <ButtonGroupButton accessibilityLabel="Use light theme" value={false}>
-            <Text style={isDark && { color: foreground }}>Light</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton accessibilityLabel="Use dark theme" value={true}>
-            <Text style={!isDark && { color: foreground }}>Dark</Text>
-          </ButtonGroupButton>
-        </ButtonGroup>
         <Text className="text-lg" style={{ color: foreground }}>
           Theme name
         </Text>
@@ -113,8 +104,8 @@ export function CustomThemeEditor({
           }}
         >
           <Preview />
-          <Panel1 />
-          <HueSlider />
+          <Panel1 style={{ overflow: "visible" }} />
+          <HueSlider style={{ overflow: "visible" }} />
           <InputWidget
             iconColor={foreground}
             inputStyle={{
@@ -135,8 +126,8 @@ export function CustomThemeEditor({
           }}
         >
           <Preview />
-          <Panel1 />
-          <HueSlider />
+          <Panel1 style={{ overflow: "visible" }} />
+          <HueSlider style={{ overflow: "visible" }} />
           <InputWidget
             iconColor={foreground}
             inputStyle={{
@@ -154,7 +145,10 @@ export function CustomThemeEditor({
             onPress={() => {
               onSave({
                 name: trimmedName,
-                isDark,
+                // Read off the background rather than asked for: whether a
+                // theme is dark is a property of the colour that was picked,
+                // and asking was one more thing to get wrong.
+                isDark: isDarkColor(background),
                 foreground: foreground.slice(0, 7),
                 background: background.slice(0, 7),
               })

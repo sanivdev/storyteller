@@ -83,7 +83,7 @@ export function ButtonGroupButton<Value>({
         ...props.accessibilityState,
         selected: currentValue === value,
       }}
-      className={cn({
+      className={cn(props.className, {
         "bg-transparent": currentValue !== value,
         "rounded-tr-none rounded-br-none":
           neighbors === "right" || neighbors === "both",

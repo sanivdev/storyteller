@@ -7,6 +7,7 @@ import Animated, {
   LinearTransition,
   useAnimatedStyle,
   useDerivedValue,
+  useReducedMotion,
   withTiming,
 } from "react-native-reanimated"
 
@@ -14,20 +15,35 @@ import { Icon } from "@/components/ui/icon"
 import { TextClassContext } from "@/components/ui/text"
 import { cn } from "@/lib/utils"
 
+/**
+ * With the system "Reduce Motion" setting on, Reanimated skips layout
+ * animations. The item then keeps the height it had while collapsed, and
+ * `overflow-hidden` clips the expanded content away entirely — the accordion
+ * opens (its state flips) but shows nothing. Dropping the animations in that
+ * case lets the item simply resize.
+ */
+function useAccordionLayout() {
+  const reduceMotion = useReducedMotion()
+
+  if (reduceMotion || Platform.OS === "web") return {}
+
+  return { layout: LinearTransition.duration(200) }
+}
+
 function Accordion({
   children,
   ...props
 }: Omit<AccordionPrimitive.RootProps, "asChild"> &
   React.RefAttributes<AccordionPrimitive.RootRef>) {
+  const layout = useAccordionLayout()
+
   return (
     <LayoutAnimationConfig skipEntering>
       <AccordionPrimitive.Root
         {...(props as AccordionPrimitive.RootProps)}
         asChild={Platform.OS !== "web"}
       >
-        <Animated.View layout={LinearTransition.duration(200)}>
-          {children}
-        </Animated.View>
+        <Animated.View {...layout}>{children}</Animated.View>
       </AccordionPrimitive.Root>
     </LayoutAnimationConfig>
   )
@@ -40,6 +56,8 @@ function AccordionItem({
   ...props
 }: AccordionPrimitive.ItemProps &
   React.RefAttributes<AccordionPrimitive.ItemRef>) {
+  const layout = useAccordionLayout()
+
   return (
     <AccordionPrimitive.Item
       className={cn(
@@ -52,10 +70,10 @@ function AccordionItem({
       {...props}
     >
       <Animated.View
-        className="native:overflow-hidden"
-        {...Platform.select({
-          native: { layout: LinearTransition.duration(200) },
-        })}
+        className={cn(
+          Object.keys(layout).length > 0 && "native:overflow-hidden",
+        )}
+        {...layout}
       >
         {children}
       </Animated.View>
@@ -133,6 +151,8 @@ function AccordionContent({
 }: AccordionPrimitive.ContentProps &
   React.RefAttributes<AccordionPrimitive.ContentRef>) {
   const { isExpanded } = AccordionPrimitive.useItemContext()
+  const reduceMotion = useReducedMotion()
+
   return (
     <TextClassContext.Provider value="text-sm">
       <AccordionPrimitive.Content
@@ -145,7 +165,11 @@ function AccordionContent({
         {...props}
       >
         <Animated.View
-          {...Platform.select({ native: { exiting: FadeOutUp.duration(200) } })}
+          {...(reduceMotion
+            ? {}
+            : Platform.select({
+                native: { exiting: FadeOutUp.duration(200) },
+              }))}
           className={cn("pb-4", className)}
         >
           {children}

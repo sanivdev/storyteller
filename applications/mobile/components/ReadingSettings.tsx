@@ -1,7 +1,7 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import deepmerge from "deepmerge"
 import { dequal } from "dequal"
-import { Link } from "expo-router"
+import { Link, useRouter } from "expo-router"
 import { useMemo } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 
@@ -20,7 +20,6 @@ import {
 } from "@/store/localApi"
 import { type UUID } from "@/uuid"
 
-import { ColorPickerDialog } from "./ColorPickerDialog"
 import { LoadingView } from "./LoadingView"
 import { ButtonGroup, ButtonGroupButton } from "./ui/ButtonGroup"
 import { Button } from "./ui/button"
@@ -48,6 +47,8 @@ function getFontPreviewFamily(fontFamily: string) {
 }
 
 export function ReadingSettings({ bookUuid }: Props) {
+  const router = useRouter()
+
   const { data: globalPreferences } = useGetGlobalPreferencesQuery()
 
   const { data: bookPreferences } = useGetBookPreferencesQuery(
@@ -115,85 +116,95 @@ export function ReadingSettings({ bookUuid }: Props) {
         <View className="w-full flex-row items-center justify-start">
           <ButtonGroup
             value={preferences.darkMode}
-            onChange={(value: boolean | "auto") => {
+            onChange={(value: boolean | "auto" | "custom") => {
               updateGlobalPreference({ name: "darkMode", value })
             }}
           >
-            <ButtonGroupButton accessibilityLabel="Use light mode" value={false}>
+            {/* Four buttons on a narrow screen (and bolder glyphs, if the
+                reader has iOS's Bold Text on) do not fit at the default
+                padding: without this the last one is clipped by the edge. */}
+            <ButtonGroupButton
+              accessibilityLabel="Use light mode"
+              className="shrink px-3"
+              value={false}
+            >
               <Text maxFontSizeMultiplier={1}>Light</Text>
             </ButtonGroupButton>
             <ButtonGroupButton
               accessibilityLabel="Use device dark mode setting"
+              className="shrink px-3"
               value="auto"
             >
               <Text maxFontSizeMultiplier={1}>Device</Text>
             </ButtonGroupButton>
-            <ButtonGroupButton accessibilityLabel="Use dark mode" value={true}>
+            <ButtonGroupButton
+              accessibilityLabel="Use dark mode"
+              className="shrink px-3"
+              value={true}
+            >
               <Text maxFontSizeMultiplier={1}>Dark</Text>
+            </ButtonGroupButton>
+            <ButtonGroupButton
+              accessibilityLabel="Use a custom theme"
+              className="shrink px-3"
+              value="custom"
+            >
+              <Text maxFontSizeMultiplier={1}>Custom</Text>
             </ButtonGroupButton>
           </ButtonGroup>
         </View>
       </View>
-      <View className="my-3 w-full flex-row items-center justify-between">
-        <Text
-          maxFontSizeMultiplier={1}
-          numberOfLines={1}
-          className="shrink pr-3 text-lg"
-        >
-          Light theme
-        </Text>
-        <Select
-          value={{
-            value: preferences.lightTheme,
-            label: preferences.lightTheme,
-          }}
-          onValueChange={(option) => {
-            if (!option) return
-            updateGlobalPreference({ name: "lightTheme", value: option.value })
-          }}
-        >
-          <SelectTrigger
-            accessibilityLabel={`Light theme, ${preferences.lightTheme}`}
-          >
-            <SelectValue placeholder="" />
-          </SelectTrigger>
-          {preferences.colorThemes
-            .filter(({ isDark }) => !isDark)
-            .map(({ name }) => (
-              <SelectItem key={name} label={name} value={name} />
-            ))}
-        </Select>
-      </View>
-      <View className="my-3 w-full flex-row items-center justify-between">
-        <Text
-          maxFontSizeMultiplier={1}
-          numberOfLines={1}
-          className="shrink pr-3 text-lg"
-        >
-          Dark theme
-        </Text>
-        <Select
-          value={{
-            value: preferences.darkTheme,
-            label: preferences.darkTheme,
-          }}
-          onValueChange={(option) => {
-            if (!option) return
-            updateGlobalPreference({ name: "darkTheme", value: option.value })
-          }}
-        >
-          <SelectTrigger
-            accessibilityLabel={`Dark theme, ${preferences.darkTheme}`}
-          >
-            <SelectValue placeholder="" />
-          </SelectTrigger>
-          {preferences.colorThemes
-            .filter(({ isDark }) => isDark)
-            .map(({ name }) => (
-              <SelectItem key={name} label={name} value={name} />
-            ))}
-        </Select>
-      </View>
+      {/* Light and Dark are fixed palettes, so there is nothing to pick for
+          them. Only Custom asks a question, and only once a theme exists. */}
+      {preferences.darkMode === "custom" &&
+        (preferences.colorThemes.length === 0 ? (
+          <Link href="/custom-theme/new" asChild>
+            <Button
+              accessibilityLabel="Create a theme"
+              size="flex"
+              variant="ghost"
+            >
+              <Text
+                numberOfLines={1}
+                className="text-primary group-active:text-primary/80 shrink"
+              >
+                Create a theme
+              </Text>
+            </Button>
+          </Link>
+        ) : (
+          <View className="my-3 w-full flex-row items-center justify-between">
+            <Text
+              maxFontSizeMultiplier={1}
+              numberOfLines={1}
+              className="shrink pr-3 text-lg"
+            >
+              Custom theme
+            </Text>
+            <Select
+              value={{
+                value: preferences.customTheme,
+                label: preferences.customTheme,
+              }}
+              onValueChange={(option) => {
+                if (!option) return
+                updateGlobalPreference({
+                  name: "customTheme",
+                  value: option.value,
+                })
+              }}
+            >
+              <SelectTrigger
+                accessibilityLabel={`Custom theme, ${preferences.customTheme}`}
+              >
+                <SelectValue placeholder="" />
+              </SelectTrigger>
+              {preferences.colorThemes.map(({ name }) => (
+                <SelectItem key={name} label={name} value={name} />
+              ))}
+            </Select>
+          </View>
+        ))}
       <Link href="/custom-theme" asChild>
         <Button
           accessibilityLabel="Manage custom themes"
@@ -259,19 +270,18 @@ export function ReadingSettings({ bookUuid }: Props) {
             >
               Highlight color
             </Text>
-            <ColorPickerDialog
-              key={preferences.readaloudColor}
-              initialValue={preferences.readaloudColor}
-              onSave={(value) => {
-                if (bookUuid) {
-                  updateBookPreference({
-                    bookUuid,
-                    name: "readaloudColor",
-                    value,
-                  })
-                } else {
-                  updateGlobalPreference({ name: "readaloudColor", value })
-                }
+            <Button
+              accessibilityLabel="Change highlight color"
+              className="h-8 w-8 rounded-full border border-white"
+              variant="ghost"
+              style={{ backgroundColor: preferences.readaloudColor }}
+              size="icon"
+              onPress={() => {
+                router.push(
+                  bookUuid
+                    ? `/readaloud-color?uuid=${bookUuid}`
+                    : "/readaloud-color",
+                )
               }}
             />
           </View>

@@ -1,36 +1,10 @@
-import { colors } from "@/components/ui/tokens/colors"
-
 export const defaultPreferences: Preferences = {
   darkMode: "auto",
   showReaderUi: false,
-  colorThemes: [
-    {
-      name: "Day",
-      foreground: colors.gray9,
-      background: colors.white,
-      isDark: false,
-    },
-    {
-      name: "Sepia",
-      foreground: colors.brown9,
-      background: colors.yellow0,
-      isDark: false,
-    },
-    {
-      name: "Crisp White",
-      foreground: colors.black,
-      background: colors.white,
-      isDark: false,
-    },
-    {
-      name: "Night",
-      foreground: colors.gray3,
-      background: colors.gray9,
-      isDark: true,
-    },
-  ],
-  lightTheme: "Day",
-  darkTheme: "Night",
+  // Empty by design: Light and Dark are fixed palettes (see lib/colorTheme),
+  // and this list holds only the themes the reader creates.
+  colorThemes: [],
+  customTheme: "",
   typography: {
     scale: 1.0,
     lineHeight: 1.4,
@@ -143,11 +117,14 @@ export type HideStatusbarPreferences = {
 }
 
 export interface Preferences {
-  darkMode: boolean | "auto"
+  darkMode: boolean | "auto" | "custom"
   colorThemes: ColorTheme[]
   showReaderUi: boolean
-  lightTheme: string
-  darkTheme: string
+  /**
+   * Name of the theme in `colorThemes` to paint while `darkMode` is "custom".
+   * Empty, or naming a theme that has since been deleted, falls back to Light.
+   */
+  customTheme: string
   typography: TypographyPreferences
   layout: LayoutPreferences
   readaloudColor: string

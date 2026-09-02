@@ -37,8 +37,12 @@ export default function Settings() {
   if (!preferences) return <LoadingView />
 
   return (
-    <View className="flex-1 items-start px-6">
-      <ScrollView className="w-full pt-4">
+    <View className="flex-1 items-start">
+      {/* The horizontal padding belongs to the scrolled content, not to the
+          ScrollView's container: on the container it insets the scrolling area
+          itself, and the scroll indicator rides in with it instead of sitting
+          against the screen edge. */}
+      <ScrollView className="w-full" contentContainerClassName="px-6 pt-4">
         <View>
           <Text variant="h2">Servers</Text>
           <View className="pt-4">

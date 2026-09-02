@@ -57,6 +57,10 @@ import {
   down as addContextToHighlightDown,
   up as addContextToHighlightUp,
 } from "./1788393600000_add_context_to_highlight"
+import {
+  down as resetColorThemesDown,
+  up as resetColorThemesUp,
+} from "./1788480000000_reset_color_themes"
 
 export const migrations = {
   "1757893743063_init": {
@@ -120,5 +124,9 @@ export const migrations = {
   "1788393600000_add_context_to_highlight": {
     up: addContextToHighlightUp,
     down: addContextToHighlightDown,
+  },
+  "1788480000000_reset_color_themes": {
+    up: resetColorThemesUp,
+    down: resetColorThemesDown,
   },
 }

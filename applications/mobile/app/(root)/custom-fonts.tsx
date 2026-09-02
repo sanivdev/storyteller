@@ -47,7 +47,7 @@ export default function CustomFontListScreen() {
           <Icon as={ChevronDown} size={24} />
         </Button>
       </View>
-      <Text variant="h2" className="mx-6 mb-8 text-center">
+      <Text variant="h2" className="mx-6 mb-6 text-center">
         Custom fonts
       </Text>
       <PortalHost>
@@ -62,10 +62,17 @@ export default function CustomFontListScreen() {
                   className="align-center h-full w-20 justify-center rounded-l-none bg-red-500 sm:h-full"
                   variant="destructive"
                   onPress={() => {
+                    // Deleting the font in use has to reset the reading font
+                    // itself, otherwise the setting keeps naming a font that no
+                    // longer exists: the picker shows a dead name and the
+                    // reader falls back to whatever the system picks.
                     if (preferences?.typography.fontFamily === font.name) {
                       updatePreference({
-                        name: "customFonts",
-                        value: "Literata",
+                        name: "typography",
+                        value: {
+                          ...preferences.typography,
+                          fontFamily: "Literata",
+                        },
                       })
                     }
                     updatePreference({

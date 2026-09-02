@@ -28,10 +28,10 @@ export default function NewCustomThemeScreen() {
         })
           .unwrap()
           .then(() => {
-            updatePreference({
-              name: theme.isDark ? "darkTheme" : "lightTheme",
-              value: theme.name,
-            })
+            // Make it the one Custom mode paints. From the "Create a theme"
+            // link that mode is already active, so the theme takes effect the
+            // moment this screen closes.
+            updatePreference({ name: "customTheme", value: theme.name })
           })
 
         router.back()

@@ -40,13 +40,8 @@ export default function EditCustomThemeScreen() {
           value: updatedThemes,
         })
 
-        if (updated.name !== oldName) {
-          if (preferences?.lightTheme === oldName) {
-            updatePreference({ name: "lightTheme", value: updated.name })
-          }
-          if (preferences?.darkTheme === oldName) {
-            updatePreference({ name: "darkTheme", value: updated.name })
-          }
+        if (updated.name !== oldName && preferences?.customTheme === oldName) {
+          updatePreference({ name: "customTheme", value: updated.name })
         }
 
         router.back()

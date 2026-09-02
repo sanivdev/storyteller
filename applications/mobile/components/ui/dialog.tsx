@@ -1,12 +1,17 @@
 import * as DialogPrimitive from "@rn-primitives/dialog"
 import { X } from "lucide-react-native"
 import * as React from "react"
-import { Platform, Text, View, type ViewProps } from "react-native"
-import { FadeIn, FadeOut } from "react-native-reanimated"
-import { FullWindowOverlay as RNFullWindowOverlay } from "react-native-screens"
+import {
+  Platform,
+  Text,
+  View,
+  type ViewProps,
+  useWindowDimensions,
+} from "react-native"
+import { KeyboardAvoidingView } from "react-native-keyboard-controller"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Icon } from "@/components/ui/icon"
-import { NativeOnlyAnimatedView } from "@/components/ui/native-only-animated-view"
 import { cn } from "@/lib/utils"
 
 import { PortalContext } from "./portal-context"
@@ -19,9 +24,27 @@ const DialogPortal = DialogPrimitive.Portal
 
 const DialogClose = DialogPrimitive.Close
 
-const FullWindowOverlay =
-  Platform.OS === "ios" ? RNFullWindowOverlay : React.Fragment
+/**
+ * The overlay's breathing room. Kept as inline style rather than utility
+ * classes because the safe-area insets have to be added to them, and an inline
+ * `paddingLeft` silently wins over a `px-*` class.
+ */
+const overlayPaddingVertical = 8
+const overlayPaddingHorizontal = 24
 
+/**
+ * The dialog used to be hoisted into react-native-screens' `FullWindowOverlay`,
+ * which puts it in its own UIWindow. In this app that window never painted:
+ * instrumentation showed the overlay mounted and correctly laid out (320x693,
+ * the full screen) while nothing at all appeared on the device. It also sat
+ * outside the app's `GestureHandlerRootView`, so the colour picker's panel
+ * could not have received a touch there either.
+ *
+ * Every screen that opens a dialog already renders its own `PortalHost` (or
+ * falls back to the root one in `app/_layout.tsx`), which is what keeps a
+ * dialog above a native modal screen — the separate window was never what made
+ * that work.
+ */
 function DialogOverlay({
   className,
   children,
@@ -30,32 +53,41 @@ function DialogOverlay({
   React.RefAttributes<DialogPrimitive.OverlayRef> & {
     children?: React.ReactNode
   }) {
+  const insets = useSafeAreaInsets()
+
   return (
-    <FullWindowOverlay>
-      <DialogPrimitive.Overlay
-        className={cn(
-          "absolute top-0 right-0 bottom-0 left-0 z-50 flex items-center justify-center bg-black/50 p-2",
-          Platform.select({
-            web: "animate-in fade-in-0 fixed cursor-default [&>*]:cursor-auto",
-          }),
-          className,
-        )}
-        {...props}
-        asChild={Platform.OS !== "web"}
-      >
-        <NativeOnlyAnimatedView
-          entering={FadeIn.duration(200)}
-          exiting={FadeOut.duration(150)}
-        >
-          <NativeOnlyAnimatedView
-            entering={FadeIn.delay(50)}
-            exiting={FadeOut.duration(150)}
+    <DialogPrimitive.Overlay
+      className={cn(
+        "absolute top-0 right-0 bottom-0 left-0 z-50 flex items-center justify-center bg-black/50",
+        Platform.select({
+          web: "animate-in fade-in-0 fixed cursor-default [&>*]:cursor-auto",
+        }),
+        className,
+      )}
+      {...props}
+      asChild={Platform.OS !== "web"}
+    >
+      <View style={{ flex: 1 }}>
+        {/* A dialog with a text field (naming a custom font) is centred, so the
+            keyboard covers it. The avoiding view carries its own bottom
+            padding, hence the inner view holding ours. */}
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <View
+            style={{
+              flex: 1,
+              alignItems: "center",
+              justifyContent: "center",
+              paddingTop: insets.top + overlayPaddingVertical,
+              paddingBottom: insets.bottom + overlayPaddingVertical,
+              paddingLeft: insets.left + overlayPaddingHorizontal,
+              paddingRight: insets.right + overlayPaddingHorizontal,
+            }}
           >
             <>{children}</>
-          </NativeOnlyAnimatedView>
-        </NativeOnlyAnimatedView>
-      </DialogPrimitive.Overlay>
-    </FullWindowOverlay>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </DialogPrimitive.Overlay>
   )
 }
 function DialogContent({
@@ -65,6 +97,15 @@ function DialogContent({
 }: DialogPrimitive.ContentProps &
   React.RefAttributes<DialogPrimitive.ContentRef>) {
   const portalHostName = React.useContext(PortalContext)
+  const { height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+
+  // Bound the dialog to what is actually on screen. Without this a tall dialog
+  // is centred and overflows symmetrically, sliding under the status bar — the
+  // overlay's own safe-area padding cannot save it, because the content is
+  // simply taller than the space it is being centred in.
+  const maxHeight =
+    height - insets.top - insets.bottom - overlayPaddingVertical * 2
 
   return (
     children && (
@@ -78,6 +119,7 @@ function DialogContent({
               }),
               className,
             )}
+            style={{ maxHeight }}
             {...props}
           >
             <>{children}</>
