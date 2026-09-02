@@ -789,6 +789,101 @@ mémoire : sans ça, ils gardent l'ancienne valeur.
 **Vérifié par le user sur son iPhone** : les trois scénarios (lecture en avance, barre du
 bas, sommaire sans y toucher) et le curseur.
 
+### Session du 2026-09-01 (nuit) — le premier mot d'un paragraphe était insélectionnable, commité
+
+Symptôme du user : impossible d'inclure le **premier caractère d'un paragraphe** dans une
+sélection de texte. La poignée gauche refusait de descendre sous la deuxième lettre (« W »
+de « Within » inatteignable), et le fond bleu de la sélection s'arrêtait juste après elle.
+
+**Cause : une seule ligne de CSS injecté.** La règle d'indentation
+(`storyteller-para-spacing`, `EPUBView.swift`) remettait `text-indent: 0` sur
+`paragraphSelector + ':first-letter'` — copiée telle quelle de ReadiumCSS
+(`ReadiumCSS-after.css` l. 764-765). **Nommer ce pseudo-élément suffit à faire construire
+à WebKit une boîte séparée pour la première lettre**, et le premier caractère se met alors
+à mentir sur sa propre position. Une poignée de sélection se posant par hit-test sur cette
+géométrie visait un endroit où la lettre n'est pas.
+
+Mesuré dans un WKWebView hors app (paragraphe dont le « W » est réellement à x=16, large
+de 24 px ; `Range` sur ce seul caractère, `getBoundingClientRect`) :
+
+```
+sans :first-letter →  [left 16, largeur 24]   ← la vraie boîte
+avec :first-letter →  [left 39, largeur  8]   ← une boîte fantôme, ailleurs
+```
+
+**Correctif :** le sélecteur `:first-letter` est retiré, `paragraphSelector + ' *'` reste
+(c'est lui qui empêche un `inline-block` d'hériter de l'alinéa). Le reset ne servait à
+rien de toute façon : **`text-indent` ne s'applique pas à `::first-letter`**, qui n'est pas
+un conteneur de bloc. Le relevé ci-dessus est recopié en commentaire au-dessus de la règle,
+pour que personne ne le réimporte de ReadiumCSS.
+
+La règle jumelle de ReadiumCSS ne mord pas : elle est gardée par `--USER__paraIndent` sur
+`:root`, variable que l'app ne pose jamais (l'alinéa passe entièrement par notre
+`--st-para-indent`, pas par les `EPUBPreferences`). Retirer la nôtre suffit donc — vérifié
+avant de toucher au code.
+
+**Vérifié par le user sur son iPhone.** Effet de bord attendu et bienvenu : le même défaut
+faussait probablement le dessin d'un **highlight commençant sur le premier mot** d'un
+paragraphe, Readium mesurant lui aussi des `getClientRects()`.
+
+**Ce qui rend ce diagnostic bon marché, à réutiliser :** un `swift` en ligne de commande qui
+charge deux fois la même page dans un `WKWebView` — une fois avec la règle suspecte, une
+fois sans — et compare `getBoundingClientRect()` d'un `Range` et l'offset renvoyé par
+`document.caretRangeFromPoint()` au centre du glyphe (c'est exactement le hit-test qu'une
+poignée de sélection effectue). Pas de rebuild, pas d'appareil, réponse en un essai. La
+recette du handoff mentionnait déjà ce banc d'essai pour valider une règle CSS ; il sert
+aussi à mesurer une **géométrie de sélection**.
+
+### Session du 2026-09-02 — suivi de narration par palier, commité
+
+Demande du user : le recentrage à chaque phrase (la page bougeait d'une ligne ou deux
+sans arrêt) est remplacé par un défilement **par palier**, comme on tourne une page.
+
+**Deux hauteurs au lieu d'une**, dans le script injecté (`EPUBView.swift`) :
+
+- `recenterTriggerRatio = 0.70` — le seuil bas. Tant que la phrase lue reste au-dessus,
+  **rien ne bouge**, sur plusieurs phrases.
+- `readingLandingRatio = 0.12` — où elle atterrit quand elle franchit le seuil : juste
+  sous la barre du haut.
+- `placementAnchorRatio = 0.35` — l'ancienne ancre unique (`readingAnchorRatio`),
+  conservée pour les arrivées **délibérées**.
+
+**Mesure par les deux bords.** `elementCenter` devient `storyteller.elementBounds`
+(`{top, bottom}`). Une phrase fait plusieurs lignes : c'est son **bas** qui décide
+qu'elle est trop basse, et son **haut** qui se pose sous la barre. Un seul point (le
+centre) ne pouvait pas porter deux hauteurs distinctes.
+
+**`scrollElementIntoView(element, respectUserScroll, mode)`** — le mode est le cœur du
+changement :
+
+- `follow` (narration, double-tap sur une phrase du chapitre courant) : si la phrase est
+  **entièrement visible** et que son bas est au-dessus du seuil → on ne fait rien. Sinon
+  on la remonte à la zone d'atterrissage. En mode suivi la page **ne recule jamais**,
+  sauf justement quand la phrase n'est pas entièrement visible — c'est ce qui rattrape
+  la lecture en arrière, le tap sur une phrase déjà passée, et la phrase plus haute que
+  l'écran.
+- `place` : comportement d'avant (centre à 35 %). Utilisé par le clic sur un highlight
+  dans la liste et par le défilement qui suit un `go()` de chapitre. Sans ce mode, une
+  arrivée par le sommaire se serait collée sous la barre : Readium aligne déjà le
+  fragment en haut, `follow` n'aurait rien eu à corriger et le texte serait resté au
+  ras de la barre.
+
+Côté Swift : `enum ScrollPlacementMode { follow, place }` et
+`scrollFragmentIntoView(locator:respectUserScroll:mode:)`.
+
+**Fin de chapitre — décision du user :** la dernière phrase **s'arrête au seuil bas**,
+elle ne remonte pas jusqu'à la zone d'atterrissage. Sinon il aurait fallu ~88 % d'écran
+de blanc à la fin de chaque chapitre pour lui donner la course nécessaire. D'où
+`lastContentCenter` → `lastContentBottom` et un espace de fin dimensionné sur
+`1 - recenterTriggerRatio` (30 %) : en pratique le plancher de 40 % d'écran
+(`endOfChapterSpacerRatio`) redevient la contrainte dominante, donc **il y a moins de
+blanc en fin de chapitre qu'avant**. Le reste vient tout seul : `scrollElementIntoView`
+plafonne déjà sa cible à `maxScrollTop`.
+
+Les deux valeurs sont **en dur**, choix explicite du user (« on verra en testant »).
+
+**Vérifié par le user sur son iPhone.**
+
 ### Bugs connus, en attente
 
 1. **Import de police personnalisée.** Symptôme (2026-08-30) : le sélecteur de

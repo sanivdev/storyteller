@@ -79,6 +79,15 @@ enum ReaderNavigationVerdict {
     case none
 }
 
+/// How a fragment should be brought on screen.
+enum ScrollPlacementMode: String {
+    /// Keeping up with the narration: the page holds still until the fragment
+    /// falls past the trigger height, then lands it below the toolbar.
+    case follow
+    /// A deliberate arrival: always bring the fragment to the anchor.
+    case place
+}
+
 private struct EPUBLayoutChange {
     let finalProps: FinalizedProps
     let layoutModeChanged: Bool
@@ -1085,7 +1094,7 @@ class EPUBView: ExpoView {
         Task {
             _ = await self.navigator!.go(to: locator, options: .animated)
             if scrollAfterNavigation {
-                await self.scrollFragmentIntoView(locator: locator)
+                await self.scrollFragmentIntoView(locator: locator, mode: .place)
             }
         }
     }
@@ -1377,7 +1386,15 @@ class EPUBView: ExpoView {
     /// - Parameter respectUserScroll: when true, the scroll is skipped if the
     ///   reader has scrolled in the last few seconds, so following the narration
     ///   doesn't fight their own scrolling.
-    func scrollFragmentIntoView(locator: Locator, respectUserScroll: Bool = false) async {
+    /// - Parameter mode: `follow` leaves the page alone until the fragment falls
+    ///   past the trigger height; `place` always brings it to the anchor, which is
+    ///   what a deliberate arrival - a chapter reached from the table of contents -
+    ///   should do.
+    func scrollFragmentIntoView(
+        locator: Locator,
+        respectUserScroll: Bool = false,
+        mode: ScrollPlacementMode = .follow
+    ) async {
         guard let id = locator.locations.fragments.first else {
             return
         }
@@ -1402,7 +1419,7 @@ class EPUBView: ExpoView {
                     );
                 }
                 const element = document.getElementById(\(idJson));
-                return storyteller.scrollElementIntoView(element, \(respectUserScroll));
+                return storyteller.scrollElementIntoView(element, \(respectUserScroll), '\(mode.rawValue)');
             })();
         """)
     }
@@ -2055,7 +2072,7 @@ extension EPUBView: EPUBNavigatorDelegate {
                 const item = storyteller.highlightItems().find((candidate) => candidate.decoration.id === id);
                 if (!item) return false;
 
-                storyteller.scrollElementIntoView(item.range, false);
+                storyteller.scrollElementIntoView(item.range, false, 'place');
                 return true;
             }
 
@@ -2191,25 +2208,37 @@ extension EPUBView: EPUBNavigatorDelegate {
                 return Date.now() - storyteller.lastUserScrollAt < storyteller.userScrollCooldown;
             }
 
-            // Where a fragment being read settles vertically, as a share of the
-            // viewport. The end-of-chapter spacer is sized from it too, so the last
-            // sentences can reach the same place as every other one.
-            storyteller.readingAnchorRatio = 0.35;
+            // Following the narration uses two heights, not one, so the page
+            // holds still for several sentences and then moves once, like turning
+            // a page:
+            //  - nothing moves while the sentence being read stays above the
+            //    trigger, low on the screen;
+            //  - crossing it scrolls the sentence up to the landing height, just
+            //    below the toolbar.
+            // A single anchor is what made every new sentence nudge the page.
+            storyteller.recenterTriggerRatio = 0.70;
+            storyteller.readingLandingRatio = 0.12;
 
-            // Where an element sits vertically, as the middle of everything it
-            // covers. The end-of-chapter spacer is sized from the same measure, so
-            // the last sentence lands in exactly the same place whether it's the
-            // scroll hitting its end or a double tap bringing it there.
-            storyteller.elementCenter = function elementCenter(element) {
+            // Deliberate arrivals - a highlight picked from the list, a chapter
+            // reached from the table of contents - aren't following anything, so
+            // they keep the single anchor they always had.
+            storyteller.placementAnchorRatio = 0.35;
+
+            // Where an element sits vertically: the top and bottom of everything it
+            // covers. A sentence spans several lines, and the two edges are what the
+            // two heights are measured against - its bottom crossing the trigger is
+            // what makes it late, its top is what lands under the toolbar.
+            storyteller.elementBounds = function elementBounds(element) {
                 if (!element) return null;
 
                 const rects = Array.from(element.getClientRects())
                     .filter((rect) => rect.width > 0 && rect.height > 0);
                 if (rects.length === 0) return null;
 
-                const top = Math.min(...rects.map((rect) => rect.top));
-                const bottom = Math.max(...rects.map((rect) => rect.bottom));
-                return top + ((bottom - top) / 2);
+                return {
+                    top: Math.min(...rects.map((rect) => rect.top)),
+                    bottom: Math.max(...rects.map((rect) => rect.bottom)),
+                };
             }
 
             // A recentering the cooldown turns away leaves the narrated sentence
@@ -2258,7 +2287,10 @@ extension EPUBView: EPUBNavigatorDelegate {
                 }, wait);
             }
 
-            storyteller.scrollElementIntoView = function scrollElementIntoView(element, respectUserScroll) {
+            // `mode` is 'follow' - keeping up with the narration, which holds
+            // still until the sentence falls past the trigger - or 'place', which
+            // always brings the element to the placement anchor.
+            storyteller.scrollElementIntoView = function scrollElementIntoView(element, respectUserScroll, mode) {
                 if (!element) return false;
                 if (respectUserScroll && storyteller.isUserScrolling()) {
                     storyteller.scheduleRecenter(element.id);
@@ -2268,15 +2300,30 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // Whatever we were waiting to come back to, this is newer.
                 storyteller.cancelPendingRecenter();
 
-                const elementCenter = storyteller.elementCenter(element);
-                if (elementCenter === null) return false;
+                const bounds = storyteller.elementBounds(element);
+                if (bounds === null) return false;
 
                 const viewportHeight = window.innerHeight;
-                // Anchor the fragment above the middle of the screen, so the
-                // reader can see what comes next while listening.
-                const anchor = viewportHeight * storyteller.readingAnchorRatio;
                 const deadZone = Math.min(36, Math.max(16, viewportHeight * 0.04));
-                const delta = elementCenter - anchor;
+
+                let delta;
+                if (mode === 'place') {
+                    const anchor = viewportHeight * storyteller.placementAnchorRatio;
+                    delta = (bounds.top + ((bounds.bottom - bounds.top) / 2)) - anchor;
+                } else {
+                    // Anything not entirely on screen has to be fetched whatever
+                    // height it sits at: reading backwards, a tap on a sentence
+                    // that has already scrolled past, a sentence taller than the
+                    // screen. That exception aside, following only ever moves the
+                    // page forwards.
+                    const fullyVisible = bounds.top >= 0 && bounds.bottom <= viewportHeight;
+                    if (fullyVisible && bounds.bottom <= viewportHeight * storyteller.recenterTriggerRatio) {
+                        return false;
+                    }
+
+                    delta = bounds.top - (viewportHeight * storyteller.readingLandingRatio);
+                    if (fullyVisible && delta < 0) return false;
+                }
 
                 if (Math.abs(delta) < deadZone) return false;
 
@@ -2566,8 +2613,19 @@ extension EPUBView: EPUBNavigatorDelegate {
                     '  hyphens: var(--st-hyphens) !important;' +
                     '}' +
                     // text-indent inherits, so an inline-block inside a paragraph
-                    // would start indented too. Same reset ReadiumCSS applies.
-                    paragraphSelector + ' *, ' + paragraphSelector + ':first-letter {' +
+                    // would start indented too.
+                    //
+                    // ReadiumCSS resets `:first-letter` here as well; we must NOT.
+                    // Merely naming that pseudo-element makes WebKit build a separate
+                    // first-letter box, and the first character then reports a bogus
+                    // geometry - measured on a paragraph whose W really sits at x=16
+                    // and is 24px wide, the Range for that same character came back
+                    // as x=39, 8px wide. A selection handle hit-tests that geometry,
+                    // so the first word of every paragraph became unselectable, and
+                    // decorations drawn over it would land off the words too.
+                    // text-indent does not apply to ::first-letter anyway - it is not
+                    // a block container - so the reset was buying nothing.
+                    paragraphSelector + ' * {' +
                     '  text-indent: 0 !important;' +
                     '}';
                 document.head.appendChild(paraSpacingStyle);
@@ -2712,36 +2770,37 @@ extension EPUBView: EPUBNavigatorDelegate {
             // keeps some air below them, so the ending reads as an ending.
             storyteller.endOfChapterSpacerRatio = 0.4;
 
-            // Distance, in pixels, between the middle of the last narrated fragment
-            // and the end of the document. Scrolling can never bring that fragment
-            // higher than this allows, so it tells us how much room is missing.
-            // The middle of the last thing the chapter has to say, in document
-            // coordinates.
-            storyteller.lastContentCenter = function lastContentCenter() {
+            // The bottom of the last thing the chapter has to say, in document
+            // coordinates. Scrolling can never bring that edge higher than the
+            // document's own end allows, so it tells us how much room is missing.
+            storyteller.lastContentBottom = function lastContentBottom() {
                 const scroller = document.scrollingElement || document.documentElement;
 
-                let center = null;
+                let bottom = null;
                 for (const id of (storyteller.fragmentIds || [])) {
-                    const elementCenter = storyteller.elementCenter(document.getElementById(id));
-                    if (elementCenter !== null) center = elementCenter;
+                    const elementBounds = storyteller.elementBounds(document.getElementById(id));
+                    if (elementBounds !== null) bottom = elementBounds.bottom;
                 }
 
                 // Books without alignment fragments, and chapters whose last words
                 // aren't narrated, still need the room: fall back to whatever the
                 // document ends with.
-                if (center === null) {
+                if (bottom === null) {
                     const blocks = document.body.querySelectorAll(
                         'p, blockquote, div, li, h1, h2, h3, h4, h5, h6'
                     );
                     for (let i = blocks.length - 1; i >= 0; i--) {
                         if (blocks[i].id === 'storyteller-end-spacer') continue;
-                        center = storyteller.elementCenter(blocks[i]);
-                        if (center !== null) break;
+                        const elementBounds = storyteller.elementBounds(blocks[i]);
+                        if (elementBounds !== null) {
+                            bottom = elementBounds.bottom;
+                            break;
+                        }
                     }
                 }
-                if (center === null) return null;
+                if (bottom === null) return null;
 
-                return center + scroller.scrollTop;
+                return bottom + scroller.scrollTop;
             }
 
             storyteller.updateEndOfChapterSpacer = function updateEndOfChapterSpacer() {
@@ -2792,12 +2851,14 @@ extension EPUBView: EPUBNavigatorDelegate {
 
                 // Without enough document below it, the scroller runs out of travel
                 // and the last sentences stay pinned to the bottom of the screen.
-                // Add exactly what the anchor needs, measured the same way the
-                // anchoring itself measures: from the middle of the element.
-                const center = storyteller.lastContentCenter();
-                if (center !== null) {
-                    const needed = viewportHeight * (1 - storyteller.readingAnchorRatio);
-                    height = Math.max(height, needed - (contentHeight - center));
+                // The last sentence of a chapter stops at the trigger rather than
+                // riding up to the landing height: room for a whole screen of
+                // emptiness at the end of every chapter is too high a price, and
+                // the narration ends there anyway.
+                const bottom = storyteller.lastContentBottom();
+                if (bottom !== null) {
+                    const needed = viewportHeight * (1 - storyteller.recenterTriggerRatio);
+                    height = Math.max(height, needed - (contentHeight - bottom));
                 }
 
                 setHeight(height);
