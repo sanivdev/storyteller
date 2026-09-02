@@ -4,7 +4,7 @@ import { useMemo } from "react"
 import { View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 
-import { highlightTints, highlightUnderlines } from "@/colors"
+import { highlightTints } from "@/colors"
 import { useReaderFormSheetScrollPaddingBottom } from "@/components/toolbarItems/readerFormSheetLayout"
 import { Stack } from "@/components/ui/Stack"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,50 @@ import {
   useGetGlobalPreferencesQuery,
 } from "@/store/localApi"
 import { type UUID } from "@/uuid"
+
+/**
+ * Readium hands us up to 200 characters on either side of the highlight, cropped
+ * at a word boundary (`locatorTextForSpan` in EPUBView.swift). We want the
+ * sentence the highlight sits in, so we cut that context back to the nearest
+ * sentence boundary on each side.
+ *
+ * A boundary is terminal punctuation, plus any closing quote or bracket that
+ * belongs to it, followed by whitespace. Requiring the next word to start with a
+ * capital (or a quote) keeps abbreviations - "Mr. Halleck", "J. R. R." - from
+ * splitting the sentence in two.
+ *
+ * When no boundary is in reach, the sentence runs past what Readium gave us:
+ * we show the whole context and mark the cut with an ellipsis.
+ */
+const SENTENCE_END = /[.!?\u2026]["'\u201d\u2019\u00bb)\]]*/
+
+function sentenceBefore(before: string) {
+  const collapsed = before.replace(/\s+/g, " ")
+  if (!collapsed.trim()) return ""
+
+  const boundary = new RegExp(
+    `${SENTENCE_END.source}\\s+(?=["'\u201c\u2018\u00ab(\\p{Lu}])`,
+    "gu",
+  )
+
+  let start = -1
+  for (const match of collapsed.matchAll(boundary)) {
+    start = (match.index ?? 0) + match[0].length
+  }
+
+  if (start === -1) return `\u2026${collapsed.trimStart()}`
+  return collapsed.slice(start)
+}
+
+function sentenceAfter(after: string) {
+  const collapsed = after.replace(/\s+/g, " ")
+  if (!collapsed.trim()) return ""
+
+  const end = new RegExp(`${SENTENCE_END.source}(?=\\s|$)`, "u").exec(collapsed)
+
+  if (!end) return `${collapsed.trimEnd()}\u2026`
+  return collapsed.slice(0, end.index + end[0].length)
+}
 
 interface Props {
   bookUuid?: UUID | undefined
@@ -90,23 +134,26 @@ export function Highlights({ bookUuid, onClose }: Props) {
             variant="ghost"
             className="active:bg-secondary h-auto flex-col items-start rounded-md border border-transparent px-3 py-3 sm:h-auto"
           >
-            {highlight.locator.text?.highlight && (
+            <Text
+              className="text-sm leading-6"
+              style={{ fontFamily: preferences?.typography?.fontFamily }}
+            >
+              <Text className="text-muted-foreground text-sm leading-6">
+                {sentenceBefore(highlight.locator.text?.before ?? "")}
+              </Text>
               <Text
-                className="text-justify text-sm underline decoration-solid"
+                className="text-sm leading-6"
                 style={{
-                  fontFamily: preferences?.typography?.fontFamily,
-                  textAlign: "left",
                   backgroundColor:
                     highlightTints[dark ? "dark" : "light"][highlight.color],
-                  textDecorationColor:
-                    highlightUnderlines[dark ? "dark" : "light"][
-                      highlight.color
-                    ],
                 }}
               >
-                {highlight.locator.text.highlight}
+                {highlight.locator.text?.highlight ?? ""}
               </Text>
-            )}
+              <Text className="text-muted-foreground text-sm leading-6">
+                {sentenceAfter(highlight.locator.text?.after ?? "")}
+              </Text>
+            </Text>
           </Button>
         </View>
       ))}
