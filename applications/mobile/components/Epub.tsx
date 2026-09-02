@@ -462,8 +462,8 @@ export function Epub({ book, format, locator }: Props) {
               : 0
           }
           fontFamily={preferences?.typography?.fontFamily}
-          marginLeft={preferences?.layout.marginLeft}
-          marginRight={preferences?.layout.marginRight}
+          pageInsetLeft={preferences?.layout.marginLeft}
+          pageInsetRight={preferences?.layout.marginRight}
           toolbarInset={Math.round(toolbarHeight)}
           readaloudColor={preferences?.readaloudColor}
           readaloudDecoratorStyle={preferences?.readaloudDecoratorStyle}

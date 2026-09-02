@@ -262,8 +262,18 @@ export type EPUBViewProps = {
    */
   narrationRecenterDelay?: number | undefined
   customFonts?: CustomFont[] | undefined
-  marginLeft?: number | undefined
-  marginRight?: number | undefined
+  /**
+   * The reader's side margins, in points, applied as CSS inside the page.
+   *
+   * Named away from `marginLeft` / `marginRight` for the reason spelled out on
+   * `toolbarInset` below: React Native reads those names as Yoga layout props
+   * on a host component, so each value was also applied as a real margin on the
+   * native view. The margin was charged twice - once by shrinking the web view,
+   * once by the CSS - which is why a 24pt setting produced equal insets of 20
+   * on both sides in an old measurement instead of 24 and 0.
+   */
+  pageInsetLeft?: number | undefined
+  pageInsetRight?: number | undefined
   /**
    * Height the floating toolbar covers, reserved through Readium's content
    * inset so nothing scrolls above the start of a chapter. Not a reading
@@ -277,7 +287,7 @@ export type EPUBViewProps = {
    * by the inset. Keep any new prop here clear of layout prop names.
    */
   toolbarInset?: number | undefined
-  marginBottom?: number | undefined
+  pageInsetBottom?: number | undefined
   onHighlightTap?: (
     event: NativeSyntheticEvent<{
       decoration: UUID

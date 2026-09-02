@@ -38,10 +38,10 @@ struct Props {
     var textAlign: TextAlignment?
     var hyphenation: Bool?
     var paragraphIndent: Double?
-    var marginLeft: Int?
-    var marginRight: Int?
+    var pageInsetLeft: Int?
+    var pageInsetRight: Int?
     var toolbarInset: Int?
-    var marginBottom: Int?
+    var pageInsetBottom: Int?
     var scrollMode: Bool?
 }
 
@@ -63,10 +63,10 @@ struct FinalizedProps {
     var textAlign: TextAlignment
     var hyphenation: Bool
     var paragraphIndent: Double
-    var marginLeft: Int
-    var marginRight: Int
+    var pageInsetLeft: Int
+    var pageInsetRight: Int
     var toolbarInset: Int
-    var marginBottom: Int
+    var pageInsetBottom: Int
     var scrollMode: Bool
 }
 
@@ -584,10 +584,10 @@ class EPUBView: ExpoView {
             textAlign: pendingProps.textAlign ?? oldProps?.textAlign ?? TextAlignment.justify,
             hyphenation: pendingProps.hyphenation ?? oldProps?.hyphenation ?? true,
             paragraphIndent: pendingProps.paragraphIndent ?? oldProps?.paragraphIndent ?? 1.0,
-            marginLeft: pendingProps.marginLeft ?? oldProps?.marginLeft ?? 0,
-            marginRight: pendingProps.marginRight ?? oldProps?.marginRight ?? 0,
+            pageInsetLeft: pendingProps.pageInsetLeft ?? oldProps?.pageInsetLeft ?? 0,
+            pageInsetRight: pendingProps.pageInsetRight ?? oldProps?.pageInsetRight ?? 0,
             toolbarInset: pendingProps.toolbarInset ?? oldProps?.toolbarInset ?? 0,
-            marginBottom: pendingProps.marginBottom ?? oldProps?.marginBottom ?? 0,
+            pageInsetBottom: pendingProps.pageInsetBottom ?? oldProps?.pageInsetBottom ?? 0,
             scrollMode: pendingProps.scrollMode ?? oldProps?.scrollMode ?? false
         )
 
@@ -624,12 +624,12 @@ class EPUBView: ExpoView {
             )
         }
 
-        if finalProps.marginLeft != oldProps?.marginLeft {
-            setCssVar("--st-padding-left", "\(finalProps.marginLeft)px")
+        if finalProps.pageInsetLeft != oldProps?.pageInsetLeft {
+            setCssVar("--st-padding-left", "\(finalProps.pageInsetLeft)px")
         }
 
-        if finalProps.marginRight != oldProps?.marginRight {
-            setCssVar("--st-padding-right", "\(finalProps.marginRight)px")
+        if finalProps.pageInsetRight != oldProps?.pageInsetRight {
+            setCssVar("--st-padding-right", "\(finalProps.pageInsetRight)px")
         }
 
         if finalProps.toolbarInset != oldProps?.toolbarInset {
@@ -639,8 +639,8 @@ class EPUBView: ExpoView {
             applyTopContentInset()
         }
 
-        if finalProps.marginBottom != oldProps?.marginBottom {
-            setCssVar("--st-padding-bottom", "\(finalProps.marginBottom)px")
+        if finalProps.pageInsetBottom != oldProps?.pageInsetBottom {
+            setCssVar("--st-padding-bottom", "\(finalProps.pageInsetBottom)px")
         }
 
         if finalProps.narrationRecenterDelay != oldProps?.narrationRecenterDelay {
@@ -852,10 +852,10 @@ class EPUBView: ExpoView {
     /// view built before the reader changed a setting still carries the value it
     /// was stamped with, so the ones we navigate to are refreshed too.
     func applyReadingStyleVars() {
-        setCssVar("--st-padding-left", "\(props!.marginLeft)px")
-        setCssVar("--st-padding-right", "\(props!.marginRight)px")
+        setCssVar("--st-padding-left", "\(props!.pageInsetLeft)px")
+        setCssVar("--st-padding-right", "\(props!.pageInsetRight)px")
         setCssVar("--st-padding-top", "\(props!.toolbarInset)px")
-        setCssVar("--st-padding-bottom", "\(props!.marginBottom)px")
+        setCssVar("--st-padding-bottom", "\(props!.pageInsetBottom)px")
         setCssVar("--st-para-spacing", "\(props!.paragraphSpacing)rem")
         setCssVar("--st-text-align", cssTextAlign(props!.textAlign))
         setCssVar("--st-hyphens", cssHyphens(props!.hyphenation))
@@ -2666,10 +2666,10 @@ extension EPUBView: EPUBNavigatorDelegate {
             }
 
             storyteller.applyReadingStyle({
-                '--st-padding-left': '\(props!.marginLeft)px',
-                '--st-padding-right': '\(props!.marginRight)px',
+                '--st-padding-left': '\(props!.pageInsetLeft)px',
+                '--st-padding-right': '\(props!.pageInsetRight)px',
                 '--st-padding-top': '\(props!.toolbarInset)px',
-                '--st-padding-bottom': '\(props!.marginBottom)px',
+                '--st-padding-bottom': '\(props!.pageInsetBottom)px',
                 '--st-para-spacing': '\(props!.paragraphSpacing)rem',
                 '--st-text-align': '\(cssTextAlign(props!.textAlign))',
                 '--st-hyphens': '\(cssHyphens(props!.hyphenation))',

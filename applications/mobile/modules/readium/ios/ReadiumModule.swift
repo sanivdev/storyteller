@@ -388,20 +388,20 @@ public class ReadiumModule: Module {
                 view.pendingProps.fontFamily = FontFamily(rawValue: prop)
             }
 
-            Prop("marginLeft") { (view: EPUBView, prop: Int?) in
-                view.pendingProps.marginLeft = prop
+            Prop("pageInsetLeft") { (view: EPUBView, prop: Int?) in
+                view.pendingProps.pageInsetLeft = prop
             }
 
-            Prop("marginRight") { (view: EPUBView, prop: Int?) in
-                view.pendingProps.marginRight = prop
+            Prop("pageInsetRight") { (view: EPUBView, prop: Int?) in
+                view.pendingProps.pageInsetRight = prop
             }
 
             Prop("toolbarInset") { (view: EPUBView, prop: Int?) in
                 view.pendingProps.toolbarInset = prop
             }
 
-            Prop("marginBottom") { (view: EPUBView, prop: Int?) in
-                view.pendingProps.marginBottom = prop
+            Prop("pageInsetBottom") { (view: EPUBView, prop: Int?) in
+                view.pendingProps.pageInsetBottom = prop
             }
 
             OnViewDidUpdateProps {(view: EPUBView) in
