@@ -1309,6 +1309,143 @@ de fin et laisser le tap gauche basculer la barre.
 
 **Vérifié par le user sur son iPhone.**
 
+### Session du 2026-09-02 (soir) — la barre en verre, et une leçon de méthode
+
+Objectif du user : une barre du haut en verre translucide, avec le texte du livre qui
+passe **derrière** et se devine à travers — comme sur l'écran Bibliothèque, et comme
+dans ElevenReader.
+
+**Une seule ligne bloquait tout**, et il a fallu toute la soirée pour la trouver parce
+que j'ai raisonné au lieu de mesurer. Lire la section « Méthode » plus bas avant
+d'ouvrir un chantier de ce genre.
+
+#### La cause : une prop qui portait un nom de Yoga
+
+La prop qui descend au natif la hauteur de la barre s'appelait **`marginTop`**. C'est
+aussi un nom de propriété de mise en page React Native. Sur un composant natif, Yoga
+l'a donc appliquée **comme une vraie marge**, en plus de son usage prévu.
+
+La place de la barre était réservée deux fois :
+
+1. par cette marge fantôme, qui descend toute la vue de la hauteur de la barre ;
+2. par le `contentInset` donné à Readium (`navigatorContentInset`), qui est le
+   mécanisme prévu et **le seul qui serve de butée de défilement**.
+
+Conséquence : la WebView commençait pile sous la barre. **Il n'y avait aucun texte
+derrière elle.** Ce n'était pas masqué, c'était coupé — et à l'écran les deux sont
+indiscernables tant que la barre est opaque.
+
+Relevé qui a tranché, la chaîne des vues natives depuis `EPUBView` jusqu'à la fenêtre :
+
+```
+EPUBView:91..693 < RCTViewComponentView:0..693 < RNSSafeAreaViewComponentView:0..693
+  < RNSScreenContentWrapper:0..693 < RNSScreenView:0..693 < ... < UILayoutContainerView:0..693
+```
+
+Le décalage naît **au premier maillon** : le parent occupe tout l'écran, notre vue est
+posée à 91 dedans. Et 91 est exactement la valeur de `marginTop`.
+
+`marginLeft`, `marginRight` et `marginBottom` portaient le **même défaut** : les marges
+latérales étaient elles aussi comptées deux fois, une fois en marge réelle sur la vue,
+une fois en CSS dans la page. C'est ce qui explique la mesure notée plus haut dans ce
+fichier — des retraits **égaux** de 20 de chaque côté pour un réglage de 24 à gauche et
+0 à droite — attribuée à l'époque au seul `firstElementChild`.
+
+**Correctif :** les quatre props sont renommées `toolbarInset`, `pageInsetLeft`,
+`pageInsetRight`, `pageInsetBottom`. Les clés de préférences gardent leur nom, seules
+les props traversant le pont changent.
+
+**Règle qui en sort : ne jamais donner à une prop de vue native un nom de propriété de
+mise en page** (`margin*`, `padding*`, `top`, `left`, `width`, `flex`…). Yoga les
+interprète en silence, sans erreur ni avertissement, et le symptôme apparaît très loin
+de la cause. Un commentaire le dit sur `toolbarInset` dans `Readium.types.ts`.
+
+#### La théorie fausse qu'il ne faut pas refaire
+
+J'ai affirmé, avec assurance et pendant des heures, que **Liquid Glass ne peut pas
+flouter une WKWebView** : WebKit rend les pages dans un processus séparé, donc les
+matériaux d'Apple n'auraient rien à échantillonner. Le raisonnement est plausible, la
+prémisse est exacte — **et la conclusion est fausse**. Le rendu du processus web est
+recomposé dans les couches de l'app ; le verre y a accès.
+
+Ce qui l'a fait croire : le verre ne floutait effectivement rien. Mais parce qu'**il n'y
+avait rien derrière la barre**, à cause du bug ci-dessus. J'ai testé le verre à un
+endroit où il n'y avait rien à voir, et j'ai pris ce vide pour une limite du système.
+
+Une fois `marginTop` corrigé, **le vrai Liquid Glass d'Apple fonctionne dans le lecteur**,
+sans une ligne d'imitation. Vérifié par le user.
+
+#### La relique de ReadiumCSS qui casse tout `position: fixed`
+
+Trouvée en chemin, gardée sur la branche `essai-flou-webview` uniquement.
+`ReadiumCSS-after.css`, dans le bloc `:root` qui met en place les colonnes :
+
+```css
+/* Fix bug for older Chrome */
+-webkit-perspective: 1;
+```
+
+Une `perspective` fait de l'élément le **référentiel** de tous ses descendants
+`position: fixed`, qui se comportent alors comme des `absolute`. **Aucun élément
+flottant ne peut donc tenir en place dans une page du lecteur.** Mesuré : le `top`
+client de l'élément était court de exactement `scrollY`, à chaque relevé.
+
+Le contournement vise un moteur disparu et ne porte pas de `!important`, donc un style
+en ligne suffit à le lever :
+
+```js
+document.documentElement.style.setProperty('-webkit-perspective', 'none');
+document.documentElement.style.setProperty('perspective', 'none');
+```
+
+Inutile aujourd'hui ; indispensable le jour où on voudra poser quoi que ce soit de
+flottant dans la page.
+
+#### Méthode : mesurer, et mesurer *la bonne chose*
+
+Le user a demandé que ce point soit appuyé, et il a raison : **quatre tentatives de
+correction ont échoué avant que je sorte une sonde, et la sonde a donné la réponse en un
+essai.** Le fichier le recommandait déjà, session après session. Je ne l'ai pas fait
+spontanément. À faire *avant* la première tentative, pas après la troisième.
+
+Ce qui a marché, à réutiliser :
+
+- **Mesurer la géométrie native, pas déduire de `innerHeight`.** `innerHeight` ne dit
+  rien de la position d'une vue à l'écran. `view.convert(view.bounds, to: nil)` donne
+  le cadre réel. Une déduction sur `innerHeight` m'a coûté un correctif entier bâti sur
+  une prémisse fausse.
+- **Remonter la chaîne des superviews** quand deux mesures se contredisent (ici RN
+  disait 0..693 et le natif 91..693). Le maillon où le nombre change **est** le
+  coupable. Boucle de huit sauts, dix lignes de Swift.
+- **Afficher la sonde à l'écran**, pas dans Metro : le user teste sur son iPhone et ne
+  lit pas les logs. Un bandeau noir en bas de `Epub.tsx` alimenté par l'événement
+  `onDebug`, qu'il photographie. Bien plus rapide qu'un aller-retour de copier-coller.
+- **Vérifier qu'une sonde s'exécute sur le chemin que le user emprunte.** La première
+  n'a rien affiché : elle partait de `locationDidChange`, gardé par « le chapitre a
+  changé », alors que rouvrir un livre sur sa position enregistrée n'emprunte pas ce
+  chemin. Le correctif précédent ne tournait donc pas non plus — un échec qui
+  n'existait pas.
+- **Compiler avant de faire rebuilder le user** : `xcodebuild -workspace
+  Storytellerdev.xcworkspace -scheme Storytellerdev -destination 'id=<UDID simulateur>'`.
+  Une suppression trop large a mangé `cssTextAlign` et `cssHyphens` ; le build de
+  contrôle l'a attrapée avant lui.
+- **Valider une règle CSS dans Safari du simulateur, pas par `takeSnapshot`.** La
+  capture WebKit **ne rend pas** les effets composés : un `backdrop-filter` parfaitement
+  fonctionnel y apparaît comme inopérant. Servir la page sur un `python3 -m
+  http.server`, `xcrun simctl openurl`, puis `xcrun simctl io <UDID> screenshot`.
+
+#### État des branches à la fin de la session
+
+| Branche | Contenu |
+|---|---|
+| `ios-only` | barre en verre, sans les correctifs de props — tag `barre-glass-sans-flou` |
+| `essai-marge-haut` | `ios-only` + les quatre props renommées. **C'est ce qui doit être fusionné.** |
+| `essai-flou-webview` | l'imitation abandonnée : flou `backdrop-filter` dans la page, barre teintée, sonde. Contient aussi le correctif de la `perspective`. |
+
+L'imitation entière (flou dans la page, barre translucide) a été construite pour
+contourner un obstacle qui n'existait pas. Elle est conservée mais **n'a plus lieu
+d'être** : le vrai verre fait le travail.
+
 ### Bugs connus, en attente
 
 1. ~~**Import de police personnalisée.**~~ **Résolu le 2026-09-02**, vérifié par le user
