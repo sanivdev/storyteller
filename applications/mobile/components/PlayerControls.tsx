@@ -30,6 +30,14 @@ const GAP = 28
 /** How far the row sits above the bottom of the safe area. */
 const ROW_LIFT = 16
 /**
+ * Gap between the last of the text and the top of the glyphs.
+ *
+ * Its own constant rather than a mirror of the row's bottom margin: the safe
+ * area is much taller than what the eye wants here, so mirroring it pushed the
+ * fade higher than it should sit.
+ */
+const TEXT_CLEARANCE = 20
+/**
  * Vertical run of the fade itself.
  *
  * It has to clear a line and a half of text at least. Shorter than that and the
@@ -269,9 +277,10 @@ export function PlayerControls() {
     defaultPreferences.skipIntervals.forward
 
   const rowBottom = insets.bottom + ROW_LIFT
-  // The text is fully gone this far up: the same breathing room the buttons
-  // have below them, mirrored above them.
-  const solidHeight = rowBottom + HIT_SIZE + rowBottom
+  // The text is fully gone this far up. HIT_SIZE is the touch target, wider
+  // than the glyph it holds, so the clearance is measured from the top of that
+  // box - the visible gap above the glyphs is a little larger than it says.
+  const solidHeight = rowBottom + HIT_SIZE + TEXT_CLEARANCE
 
   return (
     <>
