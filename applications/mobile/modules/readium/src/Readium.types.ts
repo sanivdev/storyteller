@@ -317,6 +317,8 @@ export type EPUBViewProps = {
       maxScrollTop: number
       readableHeight: number
       user: boolean
+      /** A new chapter: what the bar knows of the old one no longer holds. */
+      reset?: boolean
     }>,
   ) => void
   // Fires only when a loaded chapter's injected script died partway.

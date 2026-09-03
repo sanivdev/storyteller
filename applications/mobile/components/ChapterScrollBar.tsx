@@ -33,6 +33,8 @@ export type ChapterScrollProgress = {
   maxScrollTop: number
   readableHeight: number
   user: boolean
+  /** A new chapter: what the bar knows of the old one no longer holds. */
+  reset?: boolean
 }
 
 export type ChapterScrollBarHandle = {
@@ -154,6 +156,24 @@ export function ChapterScrollBar({
 
   const report = useCallback(
     (progress: ChapterScrollProgress) => {
+      // A chapter of its own is what the bar measures, so a new one voids
+      // everything it holds - position and thumb height both. It goes away at
+      // once, without a fade, and with no dimensions there is no thumb to draw:
+      // it comes back on the reader's first scroll, which is also the first
+      // true measurement of the chapter now on screen.
+      if (progress.reset) {
+        if (hideTimer.current) clearTimeout(hideTimer.current)
+        hideTimer.current = null
+        opacity.stopAnimation()
+        opacity.setValue(0)
+        thumbTop.setValue(0)
+        latest.current.scrollTop = 0
+        latest.current.maxScrollTop = 0
+        latest.current.thumbHeight = MIN_THUMB
+        setMetrics({ maxScrollTop: 0, readableHeight: 1 })
+        return
+      }
+
       latest.current.scrollTop = progress.scrollTop
       latest.current.maxScrollTop = progress.maxScrollTop
 
@@ -187,7 +207,7 @@ export function ChapterScrollBar({
         hideAfterIdle()
       }
     },
-    [hideAfterIdle, show, thumbTop],
+    [hideAfterIdle, opacity, show, thumbTop],
   )
 
   useEffect(() => {

@@ -3579,6 +3579,21 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // Turning a chapter is moving away from whatever was being
                 // pointed at.
                 clearPendingPlay()
+
+                // The scroll bar only ever hears from the page, and a chapter
+                // nobody has scrolled yet says nothing: it would go on showing
+                // the position - and the thumb height - of the chapter left
+                // behind. The page cannot say this itself, since the script
+                // also runs in the chapters Readium builds ahead of time, which
+                // are not on screen. So the native side, which knows which
+                // chapter is being read, says it.
+                self.onScrollProgress([
+                    "scrollTop": 0,
+                    "maxScrollTop": 0,
+                    "readableHeight": 1,
+                    "user": false,
+                    "reset": true
+                ])
             }
 
             guard !shouldSkipLocatorEmission else {
