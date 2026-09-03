@@ -31,7 +31,7 @@ import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 
 import { BackButton } from "./BackButton"
 import { LoadingView } from "./LoadingView"
-import { MiniPlayer } from "./MiniPlayer"
+import { PlayerControls } from "./PlayerControls"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { Group } from "./ui/Group"
@@ -100,9 +100,6 @@ export function Epub({ book, format, locator }: Props) {
   )
   const [selection, setSelection] = useState<TextSelection | null>(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
-  // The mini player gets out of the way as soon as the reader scrolls down, and
-  // a tap anywhere toggles it.
-  const [miniPlayerHidden, setMiniPlayerHidden] = useState(false)
 
   const dispatch = useAppDispatch()
 
@@ -524,11 +521,6 @@ export function Epub({ book, format, locator }: Props) {
               }),
             )
           }}
-          onMiddleTouch={() => {
-            // Every tap that isn't a highlight or a chapter edge lands here,
-            // wherever on the screen it fell, and toggles the player.
-            setMiniPlayerHidden((hidden) => !hidden)
-          }}
           onDebug={(event) => {
             // Only fires for a chapter whose injected script died partway: no
             // paragraph spacing, no margins, no end-of-chapter space, and
@@ -537,7 +529,7 @@ export function Epub({ book, format, locator }: Props) {
               `[readium spread broken: ${event.nativeEvent.tag}] ${event.nativeEvent.report}`,
             )
           }}
-          onScroll={(event) => {
+          onScroll={() => {
             // Only real gestures get here - the native side filters out the
             // scrolling it does to follow the narration - so this is the reader
             // taking over from the audio. Pausing has to leave them where they
@@ -549,17 +541,8 @@ export function Epub({ book, format, locator }: Props) {
             // still putting back, and gives us a new place to remember.
             readerTookOver.current = true
             captureExactPosition()
-            // Only the reader's own gestures reach here, narration scrolling
-            // included: scrolling down hides the player whether or not the audio
-            // is playing, and a tap or a double tap brings it back up.
-            if (event.nativeEvent.direction !== "down") return
-
-            setMiniPlayerHidden(true)
           }}
           onDoubleTouch={(event) => {
-            // A double tap asks for the narration to move: that's the reader
-            // coming back to the player, so bring it back with it.
-            setMiniPlayerHidden(false)
             dispatch(
               bookDoubleTapped({
                 bookUuid: book.uuid,
@@ -596,14 +579,8 @@ export function Epub({ book, format, locator }: Props) {
           isPlaying={isPlaying}
         />
       </View>
-      <View
-        // box-none so taps in the player's band reach the text underneath once
-        // the player is hidden; the player itself stops accepting them then.
-        pointerEvents="box-none"
-        className="ios:bottom-0 absolute right-0 left-0 z-3"
-      >
-        <MiniPlayer hidden={miniPlayerHidden} book={book} format={format} />
-      </View>
+      {/* An ebook has no audio, so it has nothing to control. */}
+      {format !== "ebook" && <PlayerControls />}
     </View>
   )
 }
