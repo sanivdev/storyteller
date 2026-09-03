@@ -2072,6 +2072,49 @@ force a reload.
   `group.com.apple.FileProvider.LocalStorage`. Alternative sans chemin : glisser le
   fichier sur la fenêtre du simulateur, iOS ouvre « Enregistrer dans Fichiers ».
 
+### Deux apps sur l'iPhone du user (etat 2026-09-03)
+
+Depuis le renommage, **deux apps distinctes** cohabitent sur l'appareil. Ne pas les
+confondre : elles ont des conteneurs separes, donc des bibliotheques separees.
+
+| | Nom affiche | Identifiant | Configuration | Metro |
+|---|---|---|---|---|
+| Developpement | Sanivteller (dev) | `com.gabrielvinas.storyteller.dev` | Debug | oui |
+| Autonome | Sanivteller | `com.gabrielvinas.storyteller` | Release | non |
+
+Le nom vient du reglage de build `APP_DISPLAY_NAME` et l'identifiant de la
+configuration ; les deux sont poses par `plugins/withVariantIdentity.ts`, donc ils
+survivent a un `expo prebuild`. **Ne pas les remettre a la main dans `ios/`** : ce
+dossier est git-ignore, la correction n'y vivrait que sur cette machine (c'est le
+piege qui a rendu le plugin necessaire).
+
+**Le travail de tous les jours se fait dans la version dev**, comme avant. La build
+Release ne se refait qu'a la demande du user, quand il veut figer une version
+utilisable sans le Mac :
+
+```
+cd applications/mobile/ios
+xcodebuild -workspace Storytellerdev.xcworkspace -scheme Storytellerdev \
+  -configuration Release -destination 'id=00008110-001C50D93AD0A01E' \
+  -allowProvisioningUpdates build
+xcrun devicectl device install app --device E55C900F-87C7-535E-9FF1-AF5CDC17281E \
+  ~/Library/Developer/Xcode/DerivedData/Storytellerdev-*/Build/Products/Release-iphoneos/Storytellerdev.app
+```
+
+C'est la meme recette que le build de dev, avec `-configuration Release` en plus (et
+sans `xcrun devicectl ... process launch`, inutile). Elle ne touche pas au Metro auquel
+le telephone est branche. Verifier avant d'installer que le bundle JavaScript est bien
+embarque — sans lui l'app chercherait Metro :
+
+```
+ls ~/Library/Developer/Xcode/DerivedData/Storytellerdev-*/Build/Products/Release-iphoneos/Storytellerdev.app/main.jsbundle
+```
+
+**Reinstaller par-dessus le meme identifiant conserve les donnees** (bibliotheque,
+positions, highlights) : refaire une Release ne fait pas repartir le user de zero.
+Compte Apple gratuit : signature valable **7 jours**, remise a zero a chaque
+installation, et **3 apps installees au maximum**.
+
 ### Known issue
 
 `better-sqlite3@12.4.1` fails to compile during `yarn install` (`YN0009`).
