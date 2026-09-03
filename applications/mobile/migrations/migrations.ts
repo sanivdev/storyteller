@@ -61,6 +61,10 @@ import {
   down as resetColorThemesDown,
   up as resetColorThemesUp,
 } from "./1788480000000_reset_color_themes"
+import {
+  down as insertWidgetSkipIntervalsPreferenceDown,
+  up as insertWidgetSkipIntervalsPreferenceUp,
+} from "./1788566400000_insert_widget_skip_intervals_preference"
 
 export const migrations = {
   "1757893743063_init": {
@@ -128,5 +132,9 @@ export const migrations = {
   "1788480000000_reset_color_themes": {
     up: resetColorThemesUp,
     down: resetColorThemesDown,
+  },
+  "1788566400000_insert_widget_skip_intervals_preference": {
+    up: insertWidgetSkipIntervalsPreferenceUp,
+    down: insertWidgetSkipIntervalsPreferenceDown,
   },
 }

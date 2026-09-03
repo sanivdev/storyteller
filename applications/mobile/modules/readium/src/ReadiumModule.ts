@@ -71,6 +71,11 @@ declare class ReadiumModule extends NativeModule<ReadiumEvents> {
   prev(): Promise<void>
   unload(): Promise<void>
   setRate(rate: number): Promise<void>
+  /**
+   * How far the Lock Screen and Control Center buttons jump, in seconds. Also
+   * sets the number iOS draws inside those buttons.
+   */
+  setSkipIntervals(forward: number, backward: number): Promise<void>
   setAutomaticRewind(config: {
     enabled: boolean
     afterInterruption: number

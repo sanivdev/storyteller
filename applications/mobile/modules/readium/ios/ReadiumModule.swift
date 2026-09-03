@@ -87,6 +87,10 @@ public class ReadiumModule: Module {
             await AudiobookPlayerActor.shared.setRate(rate: rate)
         }
 
+        AsyncFunction("setSkipIntervals") { (forward: Double, backward: Double) in
+            AudiobookPlayerActor.setSkipIntervals(forward: forward, backward: backward)
+        }
+
         AsyncFunction("setAutomaticRewind") { (config: [String:Any]) in
             await AudiobookPlayerActor.shared.setAutomaticRewind(
                 enabled: config["enabled"] as! Bool,

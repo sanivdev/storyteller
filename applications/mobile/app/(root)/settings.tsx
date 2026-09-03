@@ -14,7 +14,10 @@ import { LoadingView } from "@/components/LoadingView"
 import { LoginButton } from "@/components/LoginButton"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { ReadingSettings } from "@/components/ReadingSettings"
-import { SkipIntervalPicker } from "@/components/SkipIntervalPicker"
+import {
+  SkipIntervalPicker,
+  WIDGET_SKIP_INTERVALS,
+} from "@/components/SkipIntervalPicker"
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Slider } from "@/components/ui/slider"
@@ -122,6 +125,37 @@ export default function Settings() {
                 updatePreference({
                   name: "skipIntervals",
                   value: { ...preferences.skipIntervals, forward: value },
+                })
+              }}
+            />
+          </View>
+        </View>
+        <View className="mt-8">
+          <Text variant="h2">Lock Screen Skip Intervals</Text>
+          <Text variant="p" className="text-sm">
+            Adjust the amount skipped when using the rewind and forward buttons
+            on the Lock Screen and in Control Center.
+          </Text>
+          <View className="my-3 w-full gap-4">
+            <SkipIntervalPicker
+              label="Rewind"
+              intervals={WIDGET_SKIP_INTERVALS}
+              value={preferences.widgetSkipIntervals.rewind}
+              onValueChange={(value) => {
+                updatePreference({
+                  name: "widgetSkipIntervals",
+                  value: { ...preferences.widgetSkipIntervals, rewind: value },
+                })
+              }}
+            />
+            <SkipIntervalPicker
+              label="Forward"
+              intervals={WIDGET_SKIP_INTERVALS}
+              value={preferences.widgetSkipIntervals.forward}
+              onValueChange={(value) => {
+                updatePreference({
+                  name: "widgetSkipIntervals",
+                  value: { ...preferences.widgetSkipIntervals, forward: value },
                 })
               }}
             />

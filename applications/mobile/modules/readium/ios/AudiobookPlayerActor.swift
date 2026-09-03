@@ -95,6 +95,19 @@ public actor AudiobookPlayerActor {
     private var playToEndObserver: Any?
     private var positionChangeObserver: Any?
 
+    /// How far the Lock Screen / Control Center buttons jump, in seconds.
+    ///
+    /// These used to be hard-coded (30 forward, 15 back) in the remote command
+    /// handlers below. They are now driven by the `widgetSkipIntervals`
+    /// preference, pushed down through `setSkipIntervals`.
+    ///
+    /// `nonisolated(unsafe)` and static because the remote command handlers are
+    /// registered in `init`, before `self` is available to their closures, and
+    /// they are read on whatever thread MediaPlayer calls them from. They only
+    /// ever hold a `Double` written from one place.
+    nonisolated(unsafe) static var skipForwardSeconds = 30.0
+    nonisolated(unsafe) static var skipBackwardSeconds = 15.0
+
     private var automaticRewind = false
     private var afterInterruptionRewind = 0.0
     private var afterBreakRewind = 0.0
@@ -132,14 +145,23 @@ public actor AudiobookPlayerActor {
         remoteCommandCenter.pauseCommand.isEnabled = true
         remoteCommandCenter.playCommand.isEnabled = true
         remoteCommandCenter.togglePlayPauseCommand.isEnabled = true
-        remoteCommandCenter.nextTrackCommand.isEnabled = true
-        remoteCommandCenter.previousTrackCommand.isEnabled = true
+        // Off on purpose. iOS draws the chevrons in place of the numbered skip
+        // arrows whenever these are enabled, and the numbered arrows are what
+        // the reader wants to see. Turning them off costs the headphone and
+        // car gestures that only emit next/previous track - an explicit
+        // trade-off, made by the user.
+        remoteCommandCenter.nextTrackCommand.isEnabled = false
+        remoteCommandCenter.previousTrackCommand.isEnabled = false
         remoteCommandCenter.skipForwardCommand.isEnabled = true
         remoteCommandCenter.skipBackwardCommand.isEnabled = true
         remoteCommandCenter.changePlaybackPositionCommand.isEnabled = true
 
-        remoteCommandCenter.skipForwardCommand.preferredIntervals = [30]
-        remoteCommandCenter.skipBackwardCommand.preferredIntervals = [15]
+        remoteCommandCenter.skipForwardCommand.preferredIntervals = [
+            NSNumber(value: AudiobookPlayerActor.skipForwardSeconds)
+        ]
+        remoteCommandCenter.skipBackwardCommand.preferredIntervals = [
+            NSNumber(value: AudiobookPlayerActor.skipBackwardSeconds)
+        ]
 
         remoteCommandCenter.pauseCommand.addTarget { event in
             Task { @AudiobookPlayerActor in
@@ -172,35 +194,24 @@ public actor AudiobookPlayerActor {
             return .success
         }
 
-        // Most headphones only have buttons/gestures for next/prev track, but
-        // users almost always want seek forward/back
-        remoteCommandCenter.nextTrackCommand.addTarget { event in
-            Task { @AudiobookPlayerActor in
-                await AudiobookPlayerActor.shared.seekBy(amount: 30.0, bounded: false)
-            }
-            return .success
-        }
-
-        remoteCommandCenter.previousTrackCommand.addTarget { event in
-            Task { @AudiobookPlayerActor in
-                await AudiobookPlayerActor.shared.seekBy(amount: -15.0, bounded: false)
-            }
-
-            return .success
-        }
-
+        // The event carries the interval iOS drew on the button, which is the
+        // one we handed it in `preferredIntervals`. Our own value is the
+        // fallback, so a caller that sends no interval still skips by the
+        // amount the reader chose.
         remoteCommandCenter.skipForwardCommand.addTarget { event in
-            guard let event = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval
+                ?? AudiobookPlayerActor.skipForwardSeconds
             Task { @AudiobookPlayerActor in
-                await AudiobookPlayerActor.shared.seekBy(amount: event.interval, bounded: false)
+                await AudiobookPlayerActor.shared.seekBy(amount: interval, bounded: false)
             }
             return .success
         }
 
         remoteCommandCenter.skipBackwardCommand.addTarget { event in
-            guard let event = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval
+                ?? AudiobookPlayerActor.skipBackwardSeconds
             Task { @AudiobookPlayerActor in
-                await AudiobookPlayerActor.shared.seekBy(amount: -event.interval, bounded: false)
+                await AudiobookPlayerActor.shared.seekBy(amount: -interval, bounded: false)
             }
             return .success
         }
@@ -215,6 +226,28 @@ public actor AudiobookPlayerActor {
             }
 
             return .success
+        }
+    }
+
+    /// Pushes the reader's `widgetSkipIntervals` preference down to the Lock
+    /// Screen and Control Center buttons.
+    ///
+    /// `preferredIntervals` is what iOS draws inside the button, so this is
+    /// also what makes the number on screen follow the setting. iOS only has a
+    /// numbered glyph for a handful of values - the picker is restricted to
+    /// those, see `WIDGET_SKIP_INTERVALS` on the JavaScript side.
+    nonisolated static func setSkipIntervals(forward: Double, backward: Double) {
+        skipForwardSeconds = forward
+        skipBackwardSeconds = backward
+
+        DispatchQueue.main.async {
+            let remoteCommandCenter = MPRemoteCommandCenter.shared()
+            remoteCommandCenter.skipForwardCommand.preferredIntervals = [
+                NSNumber(value: forward)
+            ]
+            remoteCommandCenter.skipBackwardCommand.preferredIntervals = [
+                NSNumber(value: backward)
+            ]
         }
     }
 

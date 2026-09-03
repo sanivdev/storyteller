@@ -155,6 +155,58 @@ startAppListening({
   },
 })
 
+const widgetSkipIntervalsChangedPredicate = (
+  action: UnknownAction,
+): action is PayloadAction<
+  null,
+  string,
+  {
+    arg: {
+      originalArgs: {
+        name: "widgetSkipIntervals"
+        value: Preferences["widgetSkipIntervals"]
+      }
+    }
+  }
+> => {
+  return (
+    localApi.endpoints.updateGlobalPreference.matchFulfilled(action) &&
+    action.meta.arg.originalArgs.name === "widgetSkipIntervals" &&
+    (action.meta.arg.originalArgs
+      .value as Preferences["widgetSkipIntervals"]) !== undefined
+  )
+}
+
+startAppListening({
+  predicate: widgetSkipIntervalsChangedPredicate,
+  effect: async (action) => {
+    const intervals = action.meta.arg.originalArgs.value
+
+    logger.debug(
+      `Widget skip intervals changed, updating to ${JSON.stringify(intervals)}`,
+    )
+    await Storyteller.setSkipIntervals(intervals.forward, intervals.rewind)
+  },
+})
+
+// The Lock Screen buttons are set up once, when the audio player actor is
+// built, so the stored value has to be pushed down at startup too - the same
+// pairing `automaticRewind` uses above.
+startAppListening({
+  matcher: localApi.endpoints.getGlobalPreferences.matchFulfilled,
+  effect: async (_, listenerApi) => {
+    const intervals = localApi.endpoints.getGlobalPreferences.select()(
+      listenerApi.getState(),
+    ).data?.widgetSkipIntervals
+    if (!intervals) return
+
+    logger.debug(
+      `Widget skip intervals changed, updating to ${JSON.stringify(intervals)}`,
+    )
+    await Storyteller.setSkipIntervals(intervals.forward, intervals.rewind)
+  },
+})
+
 const matchFragmentButtonPressed = isAnyOf(
   nextFragmentPressed,
   previousFragmentPressed,

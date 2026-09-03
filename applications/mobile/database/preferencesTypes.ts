@@ -41,6 +41,12 @@ export const defaultPreferences: Preferences = {
     rewind: 15,
     forward: 30,
   },
+  // The same values the remote commands used to carry hard-coded, so nothing
+  // changes for anyone who never opens the setting.
+  widgetSkipIntervals: {
+    rewind: 15,
+    forward: 30,
+  },
   narrationRecenterDelay: 8,
   logLevel: "info",
 }
@@ -85,6 +91,18 @@ export type SkipIntervalPreferences = {
   rewind: number
   forward: number
 }
+
+/**
+ * How far the Lock Screen and Control Center buttons jump, in seconds.
+ *
+ * Deliberately separate from `skipIntervals`: in the reader you are looking at
+ * the text and nudge it, on the Lock Screen you are walking or driving and
+ * usually want a bigger jump.
+ *
+ * Only the values iOS can draw a numbered glyph for are offered - see
+ * `WIDGET_SKIP_INTERVALS` in `components/SkipIntervalPicker.tsx`.
+ */
+export type WidgetSkipIntervalPreferences = SkipIntervalPreferences
 
 type AutomaticRewindPreferences = {
   enabled: boolean
@@ -133,6 +151,7 @@ export interface Preferences {
   hideStatusbar: HideStatusbarPreferences
   automaticRewind: AutomaticRewindPreferences
   skipIntervals: SkipIntervalPreferences
+  widgetSkipIntervals: WidgetSkipIntervalPreferences
   /**
    * How long the narration waits, in seconds, before recentring the text on the
    * sentence being read - counted from the reader's last gesture. It keeps the
