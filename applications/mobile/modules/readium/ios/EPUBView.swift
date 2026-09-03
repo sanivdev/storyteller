@@ -2385,6 +2385,26 @@ extension EPUBView: EPUBNavigatorDelegate {
             // they keep the single anchor they always had.
             storyteller.placementAnchorRatio = 0.35;
 
+            // Every one of those ratios is measured against the READABLE part of
+            // the screen, not the window. The toolbar floats over the top of the
+            // WebView and the text scrolls underneath it, so JavaScript's y = 0
+            // sits BEHIND the bar - `innerHeight * 0.12` puts a sentence under the
+            // toolbar rather than just below it. These ratios were chosen back
+            // when a stray `marginTop` prop pushed the whole view down and y = 0
+            // did mean "below the bar"; removing it (the Liquid Glass session) is
+            // what moved the landing height up. The bar's height is already in the
+            // page as `--st-padding-top`, so nothing new has to cross the bridge.
+            storyteller.readableTop = function readableTop() {
+                const raw = getComputedStyle(document.documentElement)
+                    .getPropertyValue('--st-padding-top');
+                const value = parseFloat(raw);
+                return Number.isFinite(value) && value > 0 ? value : 0;
+            };
+
+            storyteller.readableHeight = function readableHeight() {
+                return Math.max(1, window.innerHeight - storyteller.readableTop());
+            };
+
             // Where an element sits vertically: the top and bottom of everything it
             // covers. A sentence spans several lines, and the two edges are what the
             // two heights are measured against - its bottom crossing the trigger is
@@ -2465,11 +2485,13 @@ extension EPUBView: EPUBNavigatorDelegate {
                 if (bounds === null) return false;
 
                 const viewportHeight = window.innerHeight;
-                const deadZone = Math.min(36, Math.max(16, viewportHeight * 0.04));
+                const readableTop = storyteller.readableTop();
+                const readableHeight = storyteller.readableHeight();
+                const deadZone = Math.min(36, Math.max(16, readableHeight * 0.04));
 
                 let delta;
                 if (mode === 'place') {
-                    const anchor = viewportHeight * storyteller.placementAnchorRatio;
+                    const anchor = readableTop + (readableHeight * storyteller.placementAnchorRatio);
                     delta = (bounds.top + ((bounds.bottom - bounds.top) / 2)) - anchor;
                 } else {
                     // Anything not entirely on screen has to be fetched whatever
@@ -2477,12 +2499,16 @@ extension EPUBView: EPUBNavigatorDelegate {
                     // that has already scrolled past, a sentence taller than the
                     // screen. That exception aside, following only ever moves the
                     // page forwards.
-                    const fullyVisible = bounds.top >= 0 && bounds.bottom <= viewportHeight;
-                    if (fullyVisible && bounds.bottom <= viewportHeight * storyteller.recenterTriggerRatio) {
+                    // Half-hidden behind the toolbar is not visible: measuring
+                    // this from 0 would count a sentence the reader cannot read
+                    // as already placed, and it would never come back down.
+                    const fullyVisible = bounds.top >= readableTop && bounds.bottom <= viewportHeight;
+                    const trigger = readableTop + (readableHeight * storyteller.recenterTriggerRatio);
+                    if (fullyVisible && bounds.bottom <= trigger) {
                         return false;
                     }
 
-                    delta = bounds.top - (viewportHeight * storyteller.readingLandingRatio);
+                    delta = bounds.top - (readableTop + (readableHeight * storyteller.readingLandingRatio));
                     if (fullyVisible && delta < 0) return false;
                 }
 
@@ -3008,7 +3034,7 @@ extension EPUBView: EPUBNavigatorDelegate {
                     return;
                 }
 
-                let height = viewportHeight * storyteller.endOfChapterSpacerRatio;
+                let height = storyteller.readableHeight() * storyteller.endOfChapterSpacerRatio;
 
                 // Without enough document below it, the scroller runs out of travel
                 // and the last sentences stay pinned to the bottom of the screen.
@@ -3018,7 +3044,13 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // the narration ends there anyway.
                 const bottom = storyteller.lastContentBottom();
                 if (bottom !== null) {
-                    const needed = viewportHeight * (1 - storyteller.recenterTriggerRatio);
+                    // The distance from the trigger line down to the bottom of
+                    // the window - the travel the last sentence still needs to
+                    // reach it. Measured the same way the trigger itself is, so
+                    // the two can't drift apart.
+                    const needed = viewportHeight
+                        - (storyteller.readableTop()
+                            + (storyteller.readableHeight() * storyteller.recenterTriggerRatio));
                     height = Math.max(height, needed - (contentHeight - bottom));
                 }
 
