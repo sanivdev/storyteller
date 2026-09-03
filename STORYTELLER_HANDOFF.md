@@ -1849,6 +1849,58 @@ chantiers vivent **dans les memes fichiers** (`Epub.tsx`, `EPUBView.swift`,
 les separe. `store/actions.ts` et `store/listeners/syncListeners.ts`, eux, n'appartiennent
 qu'au bouton « play from here » : la scroll bar n'y touche pas.
 
+### Session du 2026-09-03 — les boutons de l'ecran verrouille, branche `saut-widget-configurable`
+
+Les commandes distantes (ecran verrouille, Centre de controle, Dynamic Island)
+sautaient de **30 s en avant et 15 s en arriere, en dur** dans l'`init` de
+`AudiobookPlayerActor` — jamais par phrases, contrairement a l'impression du user.
+Elles sont desormais pilotees par une preference.
+
+**Preference distincte, pas un partage de `skipIntervals`.** Choix du user : dans le
+lecteur on regarde le texte et on ajuste finement, a l'ecran verrouille on marche ou on
+conduit. `widgetSkipIntervals` (migration `1788566400000_…`, defauts 15/30 — donc rien
+ne change tant qu'on n'y touche pas), section « Lock Screen Skip Intervals » dans les
+reglages, sous « Skip Intervals ».
+
+**Les chevrons ⏮⏭ sont desactives.** Tant qu'ils sont actifs, iOS les dessine *a la
+place* des fleches chiffrees, et ce sont les fleches que le user veut voir. On ne peut
+pas cacher un bouton en gardant sa commande vivante : desactiver `nextTrackCommand` /
+`previousTrackCommand` rend **muets** les gestes qui n'emettent qu'eux — double appui
+sur ecouteurs filaires, certains casques Bluetooth, une partie des interfaces voiture.
+Cout signale et accepte explicitement par le user (« je m'en fous des ecouteurs »).
+C'est le commentaire d'origine du code upstream qui expliquait pourquoi ils avaient ete
+detournes vers un saut en secondes ; il est remplace par un commentaire qui dit
+pourquoi ils sont eteints.
+
+**La liste des valeurs est mesuree, pas supposee.** iOS dessine lui-meme le bouton a
+partir de `preferredIntervals` et n'a de glyphe chiffre que pour certaines valeurs. Une
+sonde `swift` de dix lignes sur le Mac (`NSImage(systemSymbolName: "goforward.N")`,
+aucun build, aucun telephone) donne la liste exacte : **5, 10, 15, 30, 45, 60, 75, 90**
+— et rien d'autre parmi les 17 candidats testes. `WIDGET_SKIP_INTERVALS`
+(`components/SkipIntervalPicker.tsx`) s'y tient ; le picker accepte un tableau
+d'intervalles en prop, celui du lecteur garde le sien.
+
+**Ce qu'on ne controle pas, et qu'il ne faut pas promettre :** le dessin du bouton.
+`MPRemoteCommandCenter` n'expose aucune API d'icone — on ne fournit qu'un intervalle.
+Le glyphe qu'iOS choisit (fleche circulaire avec le chiffre, comme Podcasts et Books)
+est **une hypothese non mesuree** : impossible a verifier sans une capture de l'ecran
+verrouille du user. Si ce n'est pas ca, il n'y a rien a faire cote code.
+
+Chemin : preference → deux listeners TS (`playerListeners.ts`, copie exacte de la paire
+d'`automaticRewind` : un au changement, un sur `getGlobalPreferences.matchFulfilled`
+pour le demarrage) → `setSkipIntervals` → deux static `nonisolated(unsafe)` sur
+l'acteur. Statiques parce que les handlers de commandes sont enregistres dans `init`,
+avant que `self` existe pour leurs closures, et lus depuis le thread de MediaPlayer.
+La meme fonction repousse `preferredIntervals`, qui est ce qui fait suivre le chiffre
+dessine.
+
+**Verifie :** `eslint` et `tsc` sur les fichiers touches (les erreurs qui restent sont
+preexistantes : `global.css`, `debounce.ts`, une apostrophe dans `settings.tsx`),
+`xcodebuild` complet pour l'appareil, installation par `devicectl` sur l'iPhone du user
+sans toucher a son Metro. **Le parcours dans l'app reste a verifier par lui.**
+
+Branche non fusionnee, a comparer a l'usage.
+
 ### Bugs connus, en attente
 
 1. ~~**Import de police personnalisée.**~~ **Résolu le 2026-09-02**, vérifié par le user
