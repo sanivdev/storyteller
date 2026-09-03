@@ -4,6 +4,7 @@ import { useKeepAwake } from "expo-keep-awake"
 import { Tabs, useRouter } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TouchableOpacity, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { type BookWithRelations } from "@/database/books"
 import { defaultPreferences } from "@/database/preferencesTypes"
@@ -17,7 +18,11 @@ import {
   type ReadiumLocator,
   type TextSelection,
 } from "@/modules/readium/src/Readium.types"
-import { bookDoubleTapped, bookLocatorChanged } from "@/store/actions"
+import {
+  bookDoubleTapped,
+  bookLocatorChanged,
+  sentencePlayRequested,
+} from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
   useGetBookHighlightsQuery,
@@ -30,8 +35,13 @@ import { getShouldKeepReaderAwake } from "@/store/selectors/sleepTimerSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 
 import { BackButton } from "./BackButton"
+import {
+  ChapterScrollBar,
+  type ChapterScrollBarHandle,
+} from "./ChapterScrollBar"
 import { LoadingView } from "./LoadingView"
-import { PlayerControls } from "./PlayerControls"
+import { PlayFromHereButton } from "./PlayFromHereButton"
+import { PlayerControls, playerControlsBandHeight } from "./PlayerControls"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { Group } from "./ui/Group"
@@ -52,6 +62,7 @@ export function Epub({ book, format, locator }: Props) {
   const shouldKeepAwake = useAppSelector(getShouldKeepReaderAwake)
 
   const { foreground, background } = useColorTheme()
+  const insets = useSafeAreaInsets()
   const [activeHighlight, setActiveHighlight] = useState<HighlightSpan | null>(
     null,
   )
@@ -99,11 +110,25 @@ export function Epub({ book, format, locator }: Props) {
     null,
   )
   const [selection, setSelection] = useState<TextSelection | null>(null)
+
+  // The sentence a single tap is offering to start the audio on. The native
+  // side owns the offer - it marks the sentence, and it holds the narration
+  // still while it stands - so this only mirrors it to put the button up.
+  const [playFromHere, setPlayFromHere] = useState<ReadiumLocator | null>(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
 
   const dispatch = useAppDispatch()
 
   const epubViewRef = useRef<EPUBViewRef | null>(null)
+  const scrollBarRef = useRef<ChapterScrollBarHandle | null>(null)
+
+  const holdScrollBar = useCallback((handle: ChapterScrollBarHandle | null) => {
+    scrollBarRef.current = handle
+  }, [])
+
+  const scrubChapter = useCallback((progression: number) => {
+    void epubViewRef.current?.setChapterProgression(progression)
+  }, [])
 
   const isPlaying = useAppSelector(getIsPlaying)
 
@@ -542,6 +567,16 @@ export function Epub({ book, format, locator }: Props) {
             readerTookOver.current = true
             captureExactPosition()
           }}
+          onScrollProgress={(event) => {
+            // Handed straight to the bar rather than kept in state: this fires
+            // many times a second, and nothing else on this screen has any use
+            // for it.
+            scrollBarRef.current?.report(event.nativeEvent)
+          }}
+          onSentenceTap={(event) => {
+            const payload = event.nativeEvent
+            setPlayFromHere("cleared" in payload ? null : payload.locator)
+          }}
           onDoubleTouch={(event) => {
             dispatch(
               bookDoubleTapped({
@@ -579,8 +614,43 @@ export function Epub({ book, format, locator }: Props) {
           isPlaying={isPlaying}
         />
       </View>
+      {/* Kept clear of the top bar the text passes behind, and of the band at
+          the bottom where it fades out - an ebook has no controls down there,
+          only the safe area. */}
+      <ChapterScrollBar
+        onHandle={holdScrollBar}
+        topInset={Math.round(toolbarHeight) + 8}
+        bottomInset={
+          format === "ebook"
+            ? Math.max(insets.bottom, 12) + 8
+            : playerControlsBandHeight(insets.bottom)
+        }
+        onScrub={scrubChapter}
+      />
       {/* An ebook has no audio, so it has nothing to control. */}
-      {format !== "ebook" && <PlayerControls />}
+      {format !== "ebook" && (
+        <>
+          {playFromHere && (
+            <PlayFromHereButton
+              onPress={() => {
+                dispatch(
+                  sentencePlayRequested({
+                    bookUuid: book.uuid,
+                    locator: playFromHere,
+                    timestamp: Date.now(),
+                  }),
+                )
+                // The native side drops the mark on its own once the position
+                // lands on that sentence, but the button belongs to the press
+                // that just happened.
+                setPlayFromHere(null)
+                void epubViewRef.current?.clearPendingPlay()
+              }}
+            />
+          )}
+          <PlayerControls />
+        </>
+      )}
     </View>
   )
 }

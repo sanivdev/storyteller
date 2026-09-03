@@ -22,6 +22,7 @@ import {
   playerTrackChanged,
   prevTrackPressed,
   returnToPreviousPosition,
+  sentencePlayRequested,
   serverPositionUpdated,
 } from "@/store/actions"
 import { localApi } from "@/store/localApi"
@@ -40,6 +41,7 @@ import { startAppListening } from "./listenerMiddleware"
 
 const matchReaderLocatorUpdate = isAnyOf(
   bookDoubleTapped,
+  sentencePlayRequested,
   miniPlayerSliderChapterPositionChanged,
   bookLocatorChanged,
   serverPositionUpdated,
@@ -116,7 +118,12 @@ startAppListening({
 
     if (!clip) return
 
-    if (action.type === bookDoubleTapped.type) {
+    // The two gestures that ask for the audio to start where the reader is
+    // looking: the double tap, and the button a single tap puts up.
+    if (
+      action.type === bookDoubleTapped.type ||
+      action.type === sentencePlayRequested.type
+    ) {
       await Storyteller.seekTo(clip.relativeUrl, clip.start + 0.01, true)
       await Storyteller.play(false)
     } else {
@@ -232,7 +239,9 @@ startAppListening({
       // reader as a position to restore, which drags them back to the narrated
       // chapter. Their own spot wins: that is where they asked to stay.
       const readerLocator = getReaderLocatorWhilePlaying(listenerApi.getState())
-      const readerTookOver = getReaderScrolledWhilePlaying(listenerApi.getState())
+      const readerTookOver = getReaderScrolledWhilePlaying(
+        listenerApi.getState(),
+      )
       // Without a locator of their own - the reader scrolled but the view never
       // reported where to - saving nothing at all still leaves them in place.
       // Their next scroll, now that the audio is paused, records the position
@@ -280,6 +289,11 @@ startAppListening({
       if (!currentBookUuid) return
 
       const locator = clip.locator
+      // `ReadiumClip` says a locator is always there; the native side has been
+      // known to send a clip without one. Saving `undefined` as the book's
+      // position wipes it, which tears the whole reader down until the next
+      // sentence arrives - so a clip we can't place is a clip we ignore.
+      if (!locator) return
 
       const payload = {
         bookUuid: currentBookUuid,

@@ -22,6 +22,21 @@ export const bookDoubleTapped = createAction(
   }),
 )
 
+/**
+ * The "play from here" button, on the sentence the reader tapped. Same effect
+ * as a double tap - seek there and start - but asked for in two steps.
+ */
+export const sentencePlayRequested = createAction(
+  "sentencePlayRequested",
+  (payload: {
+    bookUuid: UUID
+    locator: ReadiumLocator
+    timestamp: number
+  }) => ({
+    payload,
+  }),
+)
+
 export const bookDetailPressed = createAction(
   "bookDetailPressed",
   (payload: {

@@ -240,7 +240,7 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
             // checked here too. Without it, a reader who has read on ahead of
             // the narration is thrown back to the audio at the very next
             // sentence - the cooldown held inside a chapter and nowhere else.
-            if change.finalProps.isPlaying, view.isUserScrolling {
+            if change.finalProps.isPlaying, view.isUserScrolling || view.hasPendingPlayRequest {
                 return false
             }
         }
@@ -293,6 +293,10 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
     ) {
         guard !didNavigateToLocator,
               change.finalProps.isPlaying,
+              // A standing "play from here" offer holds the page still: the
+              // reader is looking at the sentence they tapped, and the audio
+              // walking on must not drag them off it.
+              !view.hasPendingPlayRequest,
               let locator = change.finalProps.locator else {
             return
         }
@@ -335,6 +339,50 @@ class EPUBView: ExpoView {
     private static let searchResultDecorationId = "storyteller-search-result"
     private static let searchResultGroup = "search"
 
+    /// "Play from here".
+    ///
+    /// A single tap on a narrated sentence proposes rather than acts: the
+    /// sentence is marked in a paler version of the narration colour, and a
+    /// floating button offers to start the audio there. While that offer
+    /// stands the narration stops moving the page - the reader is looking at
+    /// something, and dragging them back to the audio would answer a question
+    /// they haven't answered yet.
+    private static let pendingPlayDecorationId = "storyteller-pending-play"
+    private static let pendingPlayGroup = "pendingPlay"
+    private var pendingPlayFragment: String?
+
+    /// Kept so the mark can be painted again - the reader can change the
+    /// narration colour in the settings while the offer is still standing.
+    private var pendingPlayLocator: Locator?
+
+    /// The pale mark takes the reader's narration *hue* and nothing else: how
+    /// faint it is is not their choice.
+    ///
+    /// This used to mix the narration colour halfway into the page, which
+    /// keeps the hue but carries the colour's own saturation and lightness
+    /// along with it - a deep blue would come out as a solid band where yellow
+    /// gives a veil. These two numbers are what the default yellow measures
+    /// under that old recipe (`#FFFF00` half-way into a white page is
+    /// `#FFFF80`), so nothing changes for a reader who hasn't touched the
+    /// setting.
+    private static let pendingPlaySaturation: CGFloat = 0.5
+    private static let pendingPlayBrightness: CGFloat = 1
+
+    /// How far a colour with no hue to keep is mixed into the page instead.
+    private static let pendingPlayFade: CGFloat = 0.5
+
+    var hasPendingPlayRequest: Bool { pendingPlayFragment != nil }
+
+    /// The sentence the focus mark sits on: where the audio is, or where it
+    /// would resume from.
+    ///
+    /// Kept apart from the `locator` prop on purpose. Outside narration that
+    /// prop is rewritten from the topmost visible element every time the
+    /// reader scrolls, and a mark following it would hop from paragraph to
+    /// paragraph down the page. This only moves when something actually asks
+    /// it to.
+    private var focusLocator: Locator?
+
     private let templates: [Decoration.Style.Id: HTMLDecorationTemplate] = {
         var templates = HTMLDecorationTemplate.defaultTemplates()
         templates[EPUBView.searchResultStyleId] = .highlight(
@@ -350,11 +398,17 @@ class EPUBView: ExpoView {
     let onLocatorChange = EventDispatcher()
     let onMiddleTouch = EventDispatcher()
     let onDoubleTouch = EventDispatcher()
+    let onSentenceTap = EventDispatcher()
     let onSelection = EventDispatcher()
     let onError = EventDispatcher()
     let onHighlightTap = EventDispatcher()
     let onShowFootnote = EventDispatcher()
     let onScroll = EventDispatcher()
+    /// Where the chapter has got to, for the scroll bar on the right edge.
+    /// Fires for the narration's own scrolling as well as the reader's, with
+    /// `user` telling them apart - the bar has to keep its thumb honest even
+    /// while it is hidden.
+    let onScrollProgress = EventDispatcher()
     let onDebug = EventDispatcher()
 
     public var navigator: EPUBNavigatorViewController?
@@ -407,6 +461,36 @@ class EPUBView: ExpoView {
 
     func noteUserScroll() {
         lastUserScrollAt = Date()
+    }
+
+    private var foregroundObserver: NSObjectProtocol?
+
+    /// Leaving the app is the reader taking their eyes off the page, so coming
+    /// back starts the cooldown over.
+    ///
+    /// The audio walks on while they're away. Without this, the first sentence
+    /// after their return dragged the page to wherever the narration had got
+    /// to, the moment they looked at it. Now the page holds exactly where they
+    /// left it, and the narration takes it back once their own delay has run -
+    /// the same delay, and the same landing, as after a scroll of their own.
+    /// The clock only ever runs while they're looking: it is set on the way
+    /// back in, never on the way out.
+    func registerForegroundObserver() {
+        guard foregroundObserver == nil else { return }
+
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.lastUserScrollAt = Date()
+        }
+    }
+
+    deinit {
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
     }
 
     /// The chapter the reader asked to be taken to from a sheet, and how long
@@ -614,6 +698,8 @@ class EPUBView: ExpoView {
 
         layoutBehavior.submitModePreferences(on: self, change: layoutChange)
         let shouldNavigateToLocator = layoutBehavior.shouldNavigateToLocator(on: self, change: layoutChange)
+        if locatorChangedFromExternalUpdate || finalProps.isPlaying != oldProps?.isPlaying {
+        }
         if shouldNavigateToLocator, let locator = finalProps.locator {
             layoutBehavior.navigate(to: locator, on: self)
         } else {
@@ -669,9 +755,46 @@ class EPUBView: ExpoView {
             relayoutDecorations()
         }
 
-        if props!.isPlaying, let locator = finalProps.locator {
-            applyReadaloudDecoration(locator: locator)
+        // The focus mark is no longer tied to playback: the reader wants to see
+        // it while paused, and from the moment the book opens. What it must not
+        // follow is their own scrolling, hence the filter -
+        // `locatorChangedFromExternalUpdate` is false for the locators we
+        // emitted ourselves, which is exactly what a scroll produces.
+        if let locator = finalProps.locator,
+           locator.locations.fragments.first != nil,
+           focusLocator == nil || locatorChangedFromExternalUpdate {
+            focusLocator = locator
+        }
 
+        if let focus = focusLocator {
+            applyReadaloudDecoration(locator: focus)
+        }
+
+        // The narration reaching the sentence the reader tapped answers their
+        // question for them: the mark and its button go, and the page goes back
+        // to following the audio - including the scroll it owed while the offer
+        // stood.
+        if let pending = pendingPlayFragment,
+           finalProps.locator?.locations.fragments.first == pending {
+            clearPendingPlay()
+        }
+
+        // Starting the audio any other way - the play button, a skip - answers
+        // the offer as well, and the page has to be free to follow the
+        // narration again. The button itself never gets here: it moves the
+        // position first, so the match above has already taken the offer down.
+        if layoutChange.playbackStarted {
+            clearPendingPlay()
+        }
+
+        // Painted again on every update, the same way the focus mark above is:
+        // it is what carries a narration colour changed in the settings while
+        // the offer is still standing.
+        if let pendingLocator = pendingPlayLocator, let pendingFragment = pendingPlayFragment {
+            showPendingPlay(locator: pendingLocator, fragment: pendingFragment)
+        }
+
+        if props!.isPlaying, let locator = finalProps.locator {
             let newFragment = locator.locations.fragments.first
             let oldFragment = oldProps?.locator?.locations.fragments.first
 
@@ -681,13 +804,10 @@ class EPUBView: ExpoView {
                 newFragment: newFragment,
                 oldFragment: oldFragment
             )
-        } else {
-            clearReadaloudDecoration()
+        } else if oldProps?.isPlaying == true {
             // Nothing is being narrated any more, so a recentering still waiting on
             // the cooldown would yank the page for no reason.
-            if oldProps?.isPlaying == true {
-                cancelPendingRecenter()
-            }
+            cancelPendingRecenter()
         }
 
         if props!.highlights != oldProps?.highlights {
@@ -1372,7 +1492,10 @@ class EPUBView: ExpoView {
         let style: Decoration.Style = if props!.readaloudDecoratorStyle == "underline" {
             .underline(tint: props!.foreground.uiColor)
         } else {
-            .highlight(tint: props!.readaloudColor.uiColor, isActive: true)
+            // `isActive` is a sum, not a state: on a highlight template it adds
+            // the underline to the fill. The reader picks between a fill and an
+            // underline in the settings, so the fill must not draw both.
+            .highlight(tint: props!.readaloudColor.uiColor, isActive: false)
         }
         let decoration = Decoration(
             id: id,
@@ -1382,8 +1505,111 @@ class EPUBView: ExpoView {
         navigator?.apply(decorations: [decoration], in: "overlay")
     }
 
-    func clearReadaloudDecoration() {
-        navigator?.apply(decorations: [], in: "overlay")
+    /// The pale mark under a tapped sentence, and the offer it stands for.
+    ///
+    /// Deliberately the same shape as the focus mark, in the same colour mixed
+    /// most of the way into the page: it reads as "the focus could come here",
+    /// which is what the button next to it says in words.
+    func showPendingPlay(locator: Locator, fragment: String) {
+        pendingPlayFragment = fragment
+        pendingPlayLocator = locator
+
+        let style: Decoration.Style = if props!.readaloudDecoratorStyle == "underline" {
+            .underline(tint: EPUBView.blend(props!.foreground.uiColor, toward: props!.background.uiColor, amount: EPUBView.pendingPlayFade))
+        } else {
+            .highlight(
+                tint: EPUBView.paleTint(of: props!.readaloudColor.uiColor, page: props!.background.uiColor),
+                isActive: false
+            )
+        }
+
+        let decoration = Decoration(
+            id: EPUBView.pendingPlayDecorationId,
+            locator: locator,
+            style: style
+        )
+
+        navigator?.apply(decorations: [decoration], in: EPUBView.pendingPlayGroup)
+    }
+
+    func clearPendingPlay() {
+        guard pendingPlayFragment != nil else { return }
+
+        pendingPlayFragment = nil
+        pendingPlayLocator = nil
+        navigator?.apply(decorations: [], in: EPUBView.pendingPlayGroup)
+        onSentenceTap(["cleared": true])
+    }
+
+    /// The reader's hue at a fixed, faint saturation and brightness.
+    private static func paleTint(of color: UIColor, page: UIColor) -> UIColor {
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+
+        // A grey has no hue to keep - reading one out gives 0, and forcing a
+        // saturation onto it would paint the mark red. Mix it into the page
+        // instead, which is what every colour used to get.
+        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha),
+              saturation > 0.05 else {
+            return blend(color, toward: page, amount: pendingPlayFade)
+        }
+
+        return UIColor(
+            hue: hue,
+            saturation: pendingPlaySaturation,
+            brightness: pendingPlayBrightness,
+            alpha: alpha
+        )
+    }
+
+    private static func blend(_ color: UIColor, toward other: UIColor, amount: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        guard color.getRed(&r1, green: &g1, blue: &b1, alpha: &a1),
+              other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2) else {
+            return color
+        }
+
+        let t = min(max(amount, 0), 1)
+        return UIColor(
+            red: r1 + (r2 - r1) * t,
+            green: g1 + (g2 - g1) * t,
+            blue: b1 + (b2 - b1) * t,
+            alpha: a1
+        )
+    }
+
+    /// A single tap on a narrated sentence.
+    ///
+    /// It ranks below the two taps that already mean something else: a tap on a
+    /// highlight never reaches here at all (the script returns before posting
+    /// anything), and a tap in a side zone at the end of a chapter turns the
+    /// page instead - this is only reached once `handleEdgeTap` has said the
+    /// side zone means nothing where the reader is.
+    func handleSentenceTap(fragment: String?) async {
+        guard let fragment, !fragment.isEmpty, let props else {
+            onMiddleTouch()
+            return
+        }
+
+        // Tapping the sentence the focus is already on offers nothing - play
+        // starts there anyway - and withdraws any offer standing elsewhere.
+        guard focusLocator?.locations.fragments.first != fragment else {
+            clearPendingPlay()
+            return
+        }
+
+        guard let currentLocator = navigator?.currentLocation ?? props.locator,
+              let locator = try? await BookService.shared.getLocatorFor(
+                  bookId: props.bookId,
+                  href: currentLocator.href.string,
+                  fragment: fragment
+              ) else {
+            onMiddleTouch()
+            return
+        }
+
+        showPendingPlay(locator: locator, fragment: fragment)
+        onSentenceTap(["locator": locator.json, "fragment": fragment])
     }
 
     // ------------------------------------------------------------------
@@ -1485,6 +1711,7 @@ class EPUBView: ExpoView {
             return
         }
 
+
         guard let idData = try? JSONEncoder().encode(id),
               let idJson = String(data: idData, encoding: .utf8) else {
             return
@@ -1520,6 +1747,15 @@ class EPUBView: ExpoView {
             return await navigator.goForward(options: .animated)
         }
         return await navigator.goBackward(options: .animated)
+    }
+
+    /// The reader dragging the scroll bar's thumb. Only ever the chapter on
+    /// screen, so `evaluateJavaScript` talking to the current spread alone is
+    /// what we want here.
+    func setChapterProgression(_ progression: Double) async {
+        guard let navigator else { return }
+        let clamped = min(1, max(0, progression))
+        _ = await navigator.evaluateJavaScript("storyteller.dragToProgression(\(clamped));")
     }
 
     func isAtScrollBoundary(end: Bool) async -> Bool {
@@ -1705,6 +1941,7 @@ class EPUBView: ExpoView {
     }
 
     override func layoutSubviews() {
+        registerForegroundObserver()
         guard let navigatorView = self.navigator?.view else {
             print("layoutSubviews called before navigator was instantiated")
             return
@@ -1741,10 +1978,28 @@ extension EPUBView: WKScriptMessageHandler {
             clearSearchResult()
         }
 
+        // Scrolling puts the offer away: the reader has moved on. Only their own
+        // gestures reach here - the script filters out the scrolling we do
+        // ourselves - so the narration's own moves never dismiss it.
+        if message.name == "storytellerUserScroll" || message.name == "storytellerScroll" {
+            clearPendingPlay()
+        }
+
         // Handled before the task: it only stamps a date, and the cooldown it
         // feeds is read synchronously when props change.
         if message.name == "storytellerUserScroll" {
             noteUserScroll()
+            return
+        }
+
+        // Not in `searchResultDismissingMessages`, and deliberately: this one
+        // fires for the narration's own scrolling too, which must not put a
+        // search result mark away.
+        if message.name == "storytellerProgress" {
+            guard let json = message.body as? String,
+                  let data = json.data(using: .utf8),
+                  let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            onScrollProgress(payload)
             return
         }
 
@@ -1755,6 +2010,9 @@ extension EPUBView: WKScriptMessageHandler {
                     // The script already cleared its own copy; ours has to go
                     // with it, or the chapter change this asks for is refused.
                     self.clearUserScroll()
+                    // A double tap acts rather than asks, so any standing offer
+                    // is answered by it.
+                    self.clearPendingPlay()
                     guard let currentLocator = navigator?.currentLocation ?? props!.locator else { return }
 
                     guard let locator = try? await BookService.shared.getLocatorFor(bookId: props!.bookId, href: currentLocator.href.string, fragment: fragment) else {
@@ -1777,14 +2035,14 @@ extension EPUBView: WKScriptMessageHandler {
                     let forward = message.name == "storytellerNavNext"
                     let navigated = await self.layoutBehavior().handleEdgeTap(on: self, forward: forward)
                     if !navigated {
-                        self.onMiddleTouch()
+                        await self.handleSentenceTap(fragment: message.body as? String)
                     }
                 case "storytellerScroll":
                     guard let direction = message.body as? String else { return }
                     self.onScroll(["direction": direction])
                 case "storytellerMiddleTouch":
                     guard !self.tapsAreSuppressed else { return }
-                    self.onMiddleTouch()
+                    await self.handleSentenceTap(fragment: message.body as? String)
                 case "storytellerInitialLocatorReady":
                     await self.emitInitialCurrentLocatorIfReady()
                 default:
@@ -1864,6 +2122,10 @@ extension EPUBView: EPUBNavigatorDelegate {
             try {
             storyteller.doubleClickTimeout = null;
             storyteller.touchMoved = false;
+            // The sentence a single tap landed on, handed to the click listener
+            // below. The click it dispatches is a clone fired at the parent, so
+            // the element that was touched is no longer its target by then.
+            storyteller.pendingTapFragment = null;
 
             storyteller.touchStartHandler = (event) => {
                 storyteller.touchMoved = false;
@@ -1892,6 +2154,7 @@ extension EPUBView: EPUBNavigatorDelegate {
                     // otherwise a tap right after scrolling does nothing at all,
                     // and the sentence stays wherever it was on screen.
                     storyteller.lastUserScrollAt = 0;
+                    storyteller.pendingTapFragment = null;
                     window.webkit.messageHandlers.storytellerDoubleClick.postMessage(event.currentTarget.id);
                     return
                 }
@@ -1900,6 +2163,7 @@ extension EPUBView: EPUBNavigatorDelegate {
 
                 storyteller.doubleClickTimeout = setTimeout(() => {
                     storyteller.doubleClickTimeout = null;
+                    storyteller.pendingTapFragment = element.id || null;
                     element.parentElement.dispatchEvent(clone);
                 }, 350);
             }
@@ -1921,6 +2185,12 @@ extension EPUBView: EPUBNavigatorDelegate {
             })
 
             document.addEventListener('click', (event) => {
+                // Read and cleared first thing, whichever way this listener
+                // leaves: a tap that turns out to belong to a link or a
+                // highlight must not leave its sentence behind for the next one.
+                const tappedFragment = storyteller.pendingTapFragment;
+                storyteller.pendingTapFragment = null;
+
                 if (event.target.closest('a')) return;
                 // A tap that lands on a highlight belongs to the highlight: Readium's
                 // own click listener reports the decoration right after this one, and
@@ -1931,11 +2201,11 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // mean anything is the native side's call: they only navigate at
                 // the edge of a chapter, and otherwise fall back to a plain tap.
                 if (event.clientX <= window.innerWidth * 0.2) {
-                    window.webkit.messageHandlers.storytellerNavPrev.postMessage(null);
+                    window.webkit.messageHandlers.storytellerNavPrev.postMessage(tappedFragment);
                 } else if (event.clientX >= window.innerWidth * 0.8) {
-                    window.webkit.messageHandlers.storytellerNavNext.postMessage(null);
+                    window.webkit.messageHandlers.storytellerNavNext.postMessage(tappedFragment);
                 } else {
-                    window.webkit.messageHandlers.storytellerMiddleTouch.postMessage(null);
+                    window.webkit.messageHandlers.storytellerMiddleTouch.postMessage(tappedFragment);
                 }
             })
 
@@ -1968,8 +2238,11 @@ extension EPUBView: EPUBNavigatorDelegate {
             storyteller.programmaticScrollTarget = null;
             storyteller.programmaticScrollDeadline = 0;
 
+            storyteller.programmaticScrollStalls = 0;
+
             storyteller.beginProgrammaticScroll = function beginProgrammaticScroll(target) {
                 storyteller.programmaticScrollTarget = typeof target === 'number' ? target : null;
+                storyteller.programmaticScrollStalls = 0;
                 storyteller.programmaticScrollDeadline = Date.now() + 3000;
                 storyteller.suppressScrollUntil = Date.now() + 1200;
             }
@@ -1982,12 +2255,68 @@ extension EPUBView: EPUBNavigatorDelegate {
                 storyteller.suppressScrollUntil = 0;
             }
 
+            // ---------------------------------------------------------------
+            // Where we are in the chapter, for the scroll bar on the right edge.
+            //
+            // Two paths, not one. The bar only shows itself when the reader is
+            // the one moving the page, but its thumb has to keep up with the
+            // narration's own scrolling too - otherwise it lies about the
+            // position the moment it is shown again. So progress is reported
+            // for every scroll, and `user` says whose scroll it was; showing the
+            // bar is the TypeScript side's decision.
+            //
+            // Heights come from `readableHeight()`, never from `innerHeight`:
+            // the viewport starts behind the top bar, and the bar can only span
+            // what the reader can actually see.
+            // ---------------------------------------------------------------
+            storyteller.lastProgressPost = 0;
+            storyteller.progressTrailingTimer = null;
+
+            storyteller.postProgress = function postProgress(user, force) {
+                const now = Date.now();
+                if (!force && now - storyteller.lastProgressPost < 32) {
+                    // The last event of a flick is the one that says where the
+                    // page came to rest, so it must not be the one thrown away
+                    // by the throttle.
+                    if (storyteller.progressTrailingTimer) {
+                        clearTimeout(storyteller.progressTrailingTimer);
+                    }
+                    storyteller.progressTrailingTimer = setTimeout(function () {
+                        storyteller.progressTrailingTimer = null;
+                        storyteller.postProgress(user, true);
+                    }, 60);
+                    return;
+                }
+                storyteller.lastProgressPost = now;
+                const scroller = document.scrollingElement || document.documentElement;
+                const maxScrollTop = Math.max(0, scroller.scrollHeight - window.innerHeight);
+                window.webkit.messageHandlers.storytellerProgress.postMessage(JSON.stringify({
+                    scrollTop: scroller.scrollTop,
+                    maxScrollTop: maxScrollTop,
+                    readableHeight: storyteller.readableHeight(),
+                    user: !!user
+                }));
+            };
+
+            // The reader dragging the thumb. It is as much their gesture as a
+            // swipe, so it ends whatever animation was running and re-arms the
+            // cooldown that keeps the narration from taking the page back.
+            storyteller.dragToProgression = function dragToProgression(ratio) {
+                const scroller = document.scrollingElement || document.documentElement;
+                const maxScrollTop = Math.max(0, scroller.scrollHeight - window.innerHeight);
+                const clamped = Math.min(1, Math.max(0, ratio));
+                storyteller.endProgrammaticScroll();
+                storyteller.noteUserScroll();
+                scroller.scrollTop = maxScrollTop * clamped;
+            };
+
             storyteller.handleScroll = () => {
                 const scroller = document.scrollingElement || document.documentElement;
                 const y = scroller.scrollTop;
 
                 if (storyteller.lastScrollY === null) {
                     storyteller.lastScrollY = y;
+                    storyteller.postProgress(false);
                     return;
                 }
 
@@ -1998,24 +2327,45 @@ extension EPUBView: EPUBNavigatorDelegate {
                 // cooldown re-arms itself and the narration never recenters again.
                 // Follow the animation to its target instead of timing it.
                 if (storyteller.programmaticScrollTarget !== null) {
+                    // A frame where nothing moved is how a scroll that cannot
+                    // reach its target - already at the bottom - is let go of,
+                    // instead of holding the claim until the deadline. But a
+                    // smooth scroll also stalls for a frame mid-flight, and
+                    // releasing the claim there hands the rest of our own
+                    // animation over as the reader's scrolling: the recentering
+                    // cooldown re-arms itself, and the scroll bar shows itself
+                    // just as the text arrives. Two stalled frames in a row
+                    // mean it has really stopped; one means nothing.
+                    if (y === storyteller.lastScrollY) {
+                        storyteller.programmaticScrollStalls += 1;
+                    } else {
+                        storyteller.programmaticScrollStalls = 0;
+                    }
+
                     const settled = Math.abs(y - storyteller.programmaticScrollTarget) <= 2 ||
-                        y === storyteller.lastScrollY ||
+                        storyteller.programmaticScrollStalls >= 2 ||
                         now > storyteller.programmaticScrollDeadline;
+                    // Either way the next few frames are ours: an animation
+                    // still running is obviously ours, and one that has just
+                    // landed can emit a frame or two more.
+                    storyteller.suppressScrollUntil = now + 250;
                     if (settled) {
                         storyteller.endProgrammaticScroll();
-                    } else {
                         storyteller.suppressScrollUntil = now + 250;
                     }
                     storyteller.lastScrollY = y;
+                    storyteller.postProgress(false);
                     return;
                 }
 
                 if (now < storyteller.suppressScrollUntil) {
                     storyteller.lastScrollY = y;
+                    storyteller.postProgress(false);
                     return;
                 }
 
                 const delta = y - storyteller.lastScrollY;
+                storyteller.postProgress(true);
                 // Anything the reader moves, however slight, pauses the recentering.
                 if (Math.abs(delta) >= 1) {
                     storyteller.noteUserScroll();
@@ -2942,7 +3292,7 @@ extension EPUBView: EPUBNavigatorDelegate {
             // the boxes have to be measured again.
             storyteller.relayoutDecorations = function relayoutDecorations() {
                 if (!globalThis.readium || !readium.getDecorations) return;
-                for (const group of ['overlay', 'highlights']) {
+                for (const group of ['overlay', 'highlights', 'pendingPlay']) {
                     const decorations = readium.getDecorations(group);
                     if (decorations && decorations.requestLayout) decorations.requestLayout();
                 }
@@ -3138,6 +3488,7 @@ extension EPUBView: EPUBNavigatorDelegate {
         userContentController.add(self, name: "storytellerMiddleTouch")
         userContentController.add(self, name: "storytellerScroll")
         userContentController.add(self, name: "storytellerUserScroll")
+        userContentController.add(self, name: "storytellerProgress")
         userContentController.add(self, name: "storytellerSelectionCleared")
         userContentController.add(self, name: "storytellerSelectionChanged")
         userContentController.add(self, name: "storytellerInitialLocatorReady")
@@ -3173,9 +3524,15 @@ extension EPUBView: EPUBNavigatorDelegate {
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     self.emitSpreadHealthReport("chapter-changed")
                 }
-                if props!.isPlaying, props!.locator?.href == locator.href, let propLocator = props!.locator {
-                    applyReadaloudDecoration(locator: propLocator)
+                // A new chapter comes with an empty overlay, so the focus mark
+                // has to be put back if it belongs here - paused or not.
+                if let focus = focusLocator, focus.href == locator.href {
+                    applyReadaloudDecoration(locator: focus)
                 }
+
+                // Turning a chapter is moving away from whatever was being
+                // pointed at.
+                clearPendingPlay()
             }
 
             guard !shouldSkipLocatorEmission else {

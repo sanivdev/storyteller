@@ -23,7 +23,7 @@ public class ReadiumModule: Module {
         }
 
         AsyncFunction("getCurrentClip") {
-            return await AudiobookPlayerActor.shared.getCurrentClip()?.toJson()
+            return await AudiobookPlayerActor.shared.getCurrentClipWithLocator()
         }
 
         AsyncFunction("loadTracks") { (tracksJson: [[String:Any?]]) in
@@ -210,7 +210,7 @@ public class ReadiumModule: Module {
         }
 
         View(EPUBView.self) {
-            Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onError", "onHighlightTap", "onShowFootnote", "onScroll", "onDebug")
+            Events("onLocatorChange", "onMiddleTouch", "onSelection", "onDoubleTouch", "onSentenceTap", "onError", "onHighlightTap", "onShowFootnote", "onScroll", "onScrollProgress", "onDebug")
 
             /// The reader asking to be taken somewhere - a chapter from the
             /// table of contents, a search result. It outranks the cooldown
@@ -219,6 +219,12 @@ public class ReadiumModule: Module {
             /// same way a chapter they scrolled to is.
             AsyncFunction("noteReaderNavigationRequest") { (view: EPUBView, href: String) in
                 view.noteReaderNavigationRequest(href: href)
+            }
+
+            /// The reader dragging the chapter scroll bar's thumb, as a
+            /// proportion of the chapter.
+            AsyncFunction("setChapterProgression") { (view: EPUBView, progression: Double) in
+                await view.setChapterProgression(progression)
             }
 
             AsyncFunction("goForward") { (view: EPUBView) in
@@ -268,6 +274,12 @@ public class ReadiumModule: Module {
 
             AsyncFunction("clearTextSelection") { (view: EPUBView) in
                 view.clearTextSelection()
+            }
+
+            /// Takes back the "play from here" offer - the mark and, with the
+            /// event it sends, the button.
+            AsyncFunction("clearPendingPlay") { (view: EPUBView) in
+                view.clearPendingPlay()
             }
 
             Prop("bookUuid") { (view: EPUBView, prop: String) in

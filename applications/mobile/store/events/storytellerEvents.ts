@@ -54,7 +54,9 @@ export function addStorytellerEventListeners(store: AppStore) {
         // If not, then we will have caught up when the player paused/stopped
         if (isPlaying) {
           Storyteller.getCurrentClip().then((clip) => {
-            if (!clip) return
+            // A clip with no locator is not something to catch up to: it used
+            // to be saved as the reading position, which erased it.
+            if (!clip?.locator) return
             store.dispatch(playerClipChanged({ clip }))
           })
         }

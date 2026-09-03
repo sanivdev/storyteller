@@ -33,7 +33,7 @@ import {
 const SKIP_SIZE = 32
 const PLAY_SIZE = 40
 /** Touch target around each glyph, well past the 44pt minimum. */
-const HIT_SIZE = 56
+export const HIT_SIZE = 56
 /**
  * Gap between two touch targets - not between two glyphs.
  *
@@ -48,7 +48,7 @@ const GAP = 6
  * already holds the row clear of the home indicator, and lifting it further
  * only pushed the fade up with it.
  */
-const ROW_LIFT = 0
+export const ROW_LIFT = 0
 /**
  * Gap between the last of the text and the top of the glyphs.
  *
@@ -235,6 +235,26 @@ function PlayButton({ color }: { color: string }) {
   )
 }
 
+/** A floor for devices with no home indicator, where the inset is zero. */
+function playerControlsRowBottom(safeAreaBottom: number) {
+  return Math.max(safeAreaBottom, 12) + ROW_LIFT
+}
+
+/**
+ * How much of the bottom of the screen the controls and their band cover -
+ * the text is fully gone this far up.
+ *
+ * HIT_SIZE is the touch target, wider than the glyph it holds, so the
+ * clearance is measured from the top of that box: the visible gap above the
+ * glyphs is a little larger than TEXT_CLEARANCE says.
+ *
+ * Exported because anything else floating at the bottom of the reader has to
+ * clear the same band.
+ */
+export function playerControlsBandHeight(safeAreaBottom: number) {
+  return playerControlsRowBottom(safeAreaBottom) + HIT_SIZE + TEXT_CLEARANCE
+}
+
 /**
  * The reader's only audio controls: skip back, play/pause, skip forward,
  * floating at the bottom of the screen over a band where the text fades out
@@ -259,12 +279,8 @@ export function PlayerControls() {
     globalPrefs?.skipIntervals?.forward ??
     defaultPreferences.skipIntervals.forward
 
-  // A floor for devices with no home indicator, where the inset is zero.
-  const rowBottom = Math.max(insets.bottom, 12) + ROW_LIFT
-  // The text is fully gone this far up. HIT_SIZE is the touch target, wider
-  // than the glyph it holds, so the clearance is measured from the top of that
-  // box - the visible gap above the glyphs is a little larger than it says.
-  const solidHeight = rowBottom + HIT_SIZE + TEXT_CLEARANCE
+  const rowBottom = playerControlsRowBottom(insets.bottom)
+  const solidHeight = playerControlsBandHeight(insets.bottom)
 
   return (
     <>

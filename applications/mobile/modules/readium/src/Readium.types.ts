@@ -301,6 +301,24 @@ export type EPUBViewProps = {
   onLocatorChange?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
   onMiddleTouch?: (event: NativeSyntheticEvent<void>) => void
   onScroll?: (event: NativeSyntheticEvent<{ direction: "up" | "down" }>) => void
+  /**
+   * Where the chapter has got to, for the scroll bar on the right edge.
+   *
+   * Fires for every scroll, the narration's own following included: the thumb
+   * has to be in the right place the next time the bar shows itself. `user`
+   * says whose scroll it was, and it is the only thing that may reveal the bar.
+   *
+   * `readableHeight` is the height the reader can actually see - the viewport
+   * less the top bar it passes behind - never `innerHeight`.
+   */
+  onScrollProgress?: (
+    event: NativeSyntheticEvent<{
+      scrollTop: number
+      maxScrollTop: number
+      readableHeight: number
+      user: boolean
+    }>,
+  ) => void
   // Fires only when a loaded chapter's injected script died partway.
   onDebug?: (
     event: NativeSyntheticEvent<{ tag: string; report: string }>,
@@ -309,6 +327,20 @@ export type EPUBViewProps = {
     event: NativeSyntheticEvent<TextSelection | { cleared: true }>,
   ) => void
   onDoubleTouch?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
+  /**
+   * A single tap on a narrated sentence, which offers to start the audio there
+   * rather than starting it. `cleared` says the offer is off - the reader
+   * scrolled, turned a chapter, or the narration reached the sentence on its
+   * own.
+   *
+   * Never fires for a tap on a highlight, nor for a side tap at the end of a
+   * chapter: both of those mean something else and are handled first.
+   */
+  onSentenceTap?: (
+    event: NativeSyntheticEvent<
+      { locator: ReadiumLocator; fragment: string } | { cleared: true }
+    >,
+  ) => void
   onError?: (
     event: NativeSyntheticEvent<{
       errorDescription: string
@@ -353,6 +385,12 @@ export type HighlightGeometry = {
 export type EPUBViewRef = {
   goForward: () => Promise<void>
   goBackward: () => Promise<void>
+  /**
+   * Scrolls the current chapter to a proportion of its length - the reader
+   * dragging the scroll bar's thumb. Counts as their own gesture, so it arms
+   * the narration recentering cooldown just as a swipe does.
+   */
+  setChapterProgression: (progression: number) => Promise<void>
   getFragmentPageProportion: (
     fragmentId: string,
   ) => Promise<FragmentPageProportion | null>
@@ -383,6 +421,11 @@ export type EPUBViewRef = {
     contextAfter?: string
   } | null>
   clearTextSelection: () => Promise<void>
+  /**
+   * Withdraws a standing "play from here" offer: the pale mark goes, and the
+   * narration is free to move the page again.
+   */
+  clearPendingPlay: () => Promise<void>
   /**
    * Scrolls a highlight into view. False while the chapter holding it is not
    * drawn yet.

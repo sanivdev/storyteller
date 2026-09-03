@@ -296,6 +296,39 @@ public actor AudiobookPlayerActor {
         return searchForClip(clips: clips, position: getPosition())
     }
 
+    /// The current clip *with* its locator, the same shape the `clipChanged`
+    /// event sends.
+    ///
+    /// `OverlayPar.toJson()` carries no locator - it never has - while the
+    /// `ReadiumClip` type on the JavaScript side declares one as required. The
+    /// catch-up that runs when the app comes back to the foreground read
+    /// `clip.locator` off this, got `undefined`, and saved that as the book's
+    /// reading position: the position went away, the reader was torn down, and
+    /// it only came back when the next sentence arrived through the event -
+    /// which does carry a locator.
+    func getCurrentClipWithLocator() async -> [String: Any]? {
+        guard let clip = getCurrentClip() else {
+            return nil
+        }
+
+        guard
+            let bookUuid = bookUuid,
+            let locator = try? await BookService.shared.getLocatorFor(
+                bookId: bookUuid,
+                href: clip.textResource,
+                fragment: clip.fragmentId
+            )
+        else {
+            // Better no clip at all than one whose locator is missing: every
+            // caller treats a clip as something it can read a position from.
+            return nil
+        }
+
+        var json = clip.toJson()
+        json["locator"] = locator.json
+        return json
+    }
+
     func getTracks() -> [Track] {
         return tracks
     }

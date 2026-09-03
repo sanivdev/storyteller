@@ -1725,46 +1725,129 @@ Et le corollaire de methode : **rendre son propre travail et le regarder**. La s
 a tranche (rasteriser le glyphe en ASCII, puis le rendre en PNG) coutait dix lignes et
 n'est venue qu'a la troisieme tentative.
 
-#### Ce qui reste a faire : la scroll bar de chapitre
-
-Decidee avec le user, **pas commencee**, remise a une session neuve pour la fenetre de
-contexte. Cahier des charges arrete :
-
-- **sur le bord droit**, pour le chapitre en cours ;
-- **visible seulement quand c'est le doigt du lecteur qui fait defiler** — elle
-  s'efface apres. Le defilement de suivi de narration ne doit pas la montrer ;
-- **attrapable** : on la tire pour parcourir le chapitre ;
-- **le tap lateral en butee de chapitre a la priorite.** Quand on est en fin de chapitre,
-  un tap dans les 20 % de droite passe au chapitre suivant ; la scroll bar ne doit pas
-  lui voler ce toucher.
-
-Analyse technique deja faite, **rebuild natif obligatoire** :
-
-- le seul signal qui sort aujourd'hui est `onScroll`, qui ne porte **que la direction**
-  (`Readium.types.ts`). Il faut y ajouter la progression dans le chapitre (`scrollTop`,
-  `scrollHeight`, hauteur lisible) ;
-- il faut une fonction d'ecriture (`setChapterProgression`) pour que le doigt sur la
-  pastille fasse defiler la page ;
-- **piege prevu :** le script injecte filtre deja son propre defilement de suivi pour ne
-  pas le faire passer pour un geste. La pastille doit bouger dans les **deux** cas, sinon
-  elle ment pendant la narration — donc deux chemins distincts, pas un seul evenement ;
-- tirer la pastille est un vrai geste du lecteur : ca doit **armer le cooldown** de
-  recentrage, comme un defilement ordinaire.
-
-*A verifier au passage :* la bande du bas fait environ 150 pt sur l'appareil du user. La
-derniere phrase d'un chapitre s'arrete au seuil de recentrage (70 % de
-`readableHeight()`), donc a ~30 % du bas, soit bien au-dessus de la bande — elle ne
-devrait jamais finir dans le degrade. **Raisonne, pas mesure.** Si le user signale une
-fin de chapitre avalee par le degrade, c'est cette premisse qu'il faut mesurer, et le
-correctif serait de declarer la bande au script injecte comme on l'a fait pour la barre
-du haut.
-
 #### Etat des branches
 
 | Branche | Contenu |
 |---|---|
 | `plus-de-barre-bas-anymore` | ce chantier, **non fusionne**, a comparer a l'usage |
 | `ios-only` | la barre du bas d'origine |
+
+### Session du 2026-09-03 (suite) — la scroll bar de chapitre, non commitee
+
+Cahier des charges arrete la session precedente, construit cette fois-ci. Recap et trois
+questions posees au user avant d'ecrire une ligne (methode demandee explicitement) :
+priorite du tap en butee, ou dessiner la barre, forme de la pastille. Les trois reponses
+retenues sont les recommandations initiales — voir plus bas, elles ferment chacune une
+piste alternative.
+
+**Priorite du tap : un couloir etroit pour la barre.** La bande de 28 pt sur le bord
+droit ne prend **aucun** toucher (`pointerEvents="box-none"`) ; seule la pastille elle-
+meme (4 pt de large, ~25 pt de zone de touche) est saisissable. Les deux zones ne se
+recouvrent jamais : le tap de changement de chapitre en butee garde donc la priorite
+**sans qu'aucune regle n'ait a l'arbitrer**, y compris quand la barre est affichee. Un
+chapitre qui tient dans un ecran (`maxScrollTop <= 1`) n'a d'ailleurs pas de pastille du
+tout — exactement le cas ou les deux butees sont vraies en meme temps et ou il ne faut
+surtout rien voler au tap lateral.
+
+**Rendu : overlay React Native**, comme `PlayerControls`. Chaque reglage (position,
+epaisseur, zone de touche) a couté un reload Metro, aucun rebuild natif pour l'habillage
+lui-meme.
+
+**Forme : pastille de hauteur proportionnelle**, plancher 44 pt — plus le chapitre est
+long, plus elle est courte, comme une scroll bar systeme.
+
+#### Le signal qui manquait, et ce qu'il a fallu lui faire dire
+
+`onScroll` ne portait que la direction. Il fallait la position, et surtout **deux
+usages contradictoires du meme flux** : montrer la barre seulement au geste du lecteur,
+mais faire suivre la pastille aussi pendant que la narration fait defiler — sinon elle
+mentirait des la prochaine fois qu'elle s'affiche. D'ou `onScrollProgress`, emis a
+**chaque** defilement avec `{scrollTop, maxScrollTop, readableHeight, user}` :
+
+- `user` decide seul si la barre **s'affiche** (`ChapterScrollBar.tsx`, `show()` +
+  minuterie de 1,1 s) ;
+- la position de la pastille, elle, se met a jour dans les deux cas — la narration la
+  deplace sans jamais la reveler.
+
+`readableHeight` vient de `storyteller.readableHeight()`, jamais de `innerHeight` —
+regle posee cette meme journee (voir plus haut, « le suivi de narration se mesure sous
+la barre »), sans quoi la pastille aurait ete faussee d'une hauteur de barre du haut.
+
+Etrangle a 32 ms avec **une emission de queue a 60 ms** : sans elle, le dernier
+evenement d'un lancer — celui qui dit ou la page s'est vraiment arretee — est justement
+celui que l'etranglement aurait jete.
+
+**Le drag** appelle `storyteller.dragToProgression(ratio)` (script injecte) →
+`setChapterProgression` (Swift, `evaluateJavaScript` sur le seul chapitre courant). Il
+appelle aussi `noteUserScroll()` : tirer la pastille est un geste comme un autre, il
+arme le cooldown de recentrage. Pendant le drag, les rapports de progression entrants
+sont ignores cote TS — le doigt mene, la page suit, jamais l'inverse.
+
+#### Le bug signale par le user : la barre flashait au recentrage automatique
+
+« Pas tout le temps » : quand le recentrage de narration ramenait le texte, la barre
+apparaissait puis s'effacait tout de suite apres. Jamais au repos, jamais pendant un
+vrai scroll du lecteur — seulement a l'arrivee d'un recentrage automatique, et pas a
+chaque fois.
+
+**Cause, trouvee dans le code, sans sonde.** `handleScroll` suit un defilement
+programmatique (recentrage, saut a une phrase) jusqu'a ce qu'il se « stabilise », et
+c'est cette detection qui etait fausse : **une seule image sans mouvement** suffisait a
+conclure que l'animation etait finie. Or une animation fluide en plein vol peut elle
+aussi marquer une pause d'une image — la fenetre `requestAnimationFrame` n'est pas un
+metronome. La garde se relachait donc une image trop tot, et l'image suivante (la
+**vraie** fin de l'animation, celle qui pose enfin le texte a l'ecran) ressortait comme
+un defilement du lecteur : `user: true`, la barre s'allume, puis s'efface aussitot
+puisque plus rien ne bouge derriere. Le « pas tout le temps » venait de la : ca ne
+mordait que quand le hasard du timing faisait tomber une image de pause au mauvais
+endroit dans l'animation.
+
+**Correctif, deux temps :**
+
+1. Il faut **deux images stables de suite**, pas une, pour declarer l'animation
+   terminee (`programmaticScrollStalls >= 2`).
+2. Que l'animation soit jugee terminee ou non, **les 250 ms qui suivent restent
+   couvertes par la garde anti-scroll** (`suppressScrollUntil`) dans les deux branches —
+   avant, seule la branche « pas encore fini » la reposait. Une animation qui vient tout
+   juste d'atterrir peut encore emettre une image ou deux de queue, et celles-la sont a
+   elle aussi.
+
+**Vérifié par le user sur son iPhone**, plusieurs recentrages de suite.
+
+#### Methode de build sans passer par le user
+
+Le user teste sur son iPhone personnel (compte Apple gratuit, pas d'acces direct au
+Mac de build). Chemin retenu, **sans toucher au Metro auquel son telephone est deja
+branche** (`npx expo start --dev-client`, laisse tourner) :
+
+```
+cd applications/mobile/ios
+xcodebuild -workspace Storytellerdev.xcworkspace -scheme Storytellerdev \
+  -configuration Debug -destination 'id=<UDID appareil>' -allowProvisioningUpdates build
+xcrun devicectl device install app --device <identifiant devicectl> \
+  ~/Library/Developer/Xcode/DerivedData/Storytellerdev-*/Build/Products/Debug-iphoneos/Storytellerdev.app
+xcrun devicectl device process launch --device <identifiant devicectl> \
+  com.gabrielvinas.storyteller.dev
+```
+
+`xcodebuild` seul suffit a compiler pour l'appareil (pas seulement le simulateur) avec
+la bonne `-destination`. `devicectl install` est le contournement deja connu du
+`NO_SPACE_LEFT` d'`expo run:ios` (voir plus bas, « Installation iOS NO_SPACE_LEFT ») —
+il s'est trouve utile ici pour une raison differente : eviter qu'`expo run:ios` ne
+relance son propre Metro par-dessus celui du user. `xcrun devicectl list devices`
+donne l'identifiant devicectl (different de l'UDID) et confirme que l'appareil est vu
+(« available (paired) »).
+
+#### A savoir avant de commiter
+
+Le script injecte et `Epub.tsx` portent, **non commites et non touches par cette
+session**, un autre chantier deja fonctionnel : le bouton « play from here » sur une
+phrase tapee une fois (`sentencePlayRequested` dans `store/actions.ts`,
+`PlayFromHereButton.tsx`, `hasPendingPlayRequest` dans `EPUBView.swift`). Les deux
+chantiers vivent **dans les memes fichiers** (`Epub.tsx`, `EPUBView.swift`,
+`ReadiumModule.swift`), entremeles diff a diff — aucune coupure fichier par fichier ne
+les separe. `store/actions.ts` et `store/listeners/syncListeners.ts`, eux, n'appartiennent
+qu'au bouton « play from here » : la scroll bar n'y touche pas.
 
 ### Bugs connus, en attente
 
