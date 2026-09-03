@@ -26,7 +26,15 @@ const SKIP_SIZE = 32
 const PLAY_SIZE = 40
 /** Touch target around each glyph, well past the 44pt minimum. */
 const HIT_SIZE = 56
-const GAP = 28
+/**
+ * Gap between two touch targets - not between two glyphs.
+ *
+ * What the eye sees is much wider: each glyph sits inside a touch target
+ * larger than itself, and inside its own box it is drawn smaller still (the
+ * circle spans 18 of its 24 units, the triangle 14). Those margins add about
+ * 30 pt on top of this number, which is why it is so small.
+ */
+const GAP = 6
 /** How far the row sits above the bottom of the safe area. */
 const ROW_LIFT = 16
 /**
