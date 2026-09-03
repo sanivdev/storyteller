@@ -2077,16 +2077,36 @@ force a reload.
 Depuis le renommage, **deux apps distinctes** cohabitent sur l'appareil. Ne pas les
 confondre : elles ont des conteneurs separes, donc des bibliotheques separees.
 
-| | Nom affiche | Identifiant | Configuration | Metro |
-|---|---|---|---|---|
-| Developpement | Sanivteller (dev) | `com.gabrielvinas.storyteller.dev` | Debug | oui |
-| Autonome | Sanivteller | `com.gabrielvinas.storyteller` | Release | non |
+| | Nom affiche | Identifiant | Icone | Configuration | Metro |
+|---|---|---|---|---|---|
+| Developpement | Sanivteller (dev) | `com.gabrielvinas.storyteller.dev` | bandeau DEV | Debug | oui |
+| Autonome | Sanivteller | `com.gabrielvinas.storyteller` | Icon Composer | Release | non |
 
-Le nom vient du reglage de build `APP_DISPLAY_NAME` et l'identifiant de la
-configuration ; les deux sont poses par `plugins/withVariantIdentity.ts`, donc ils
+Le nom vient du reglage de build `APP_DISPLAY_NAME`, l'identifiant et l'icone de la
+configuration ; les trois sont poses par `plugins/withVariantIdentity.ts`, donc ils
 survivent a un `expo prebuild`. **Ne pas les remettre a la main dans `ios/`** : ce
 dossier est git-ignore, la correction n'y vivrait que sur cette machine (c'est le
 piege qui a rendu le plugin necessaire).
+
+**L'icone de developpement** — le logo sur fond noir, bandeau blanc en diagonale
+portant « DEV » — vit dans `assets/icon-dev.png`. Le plugin la copie dans le jeu
+`AppIcon` que `expo prebuild` laisse vide, et ne nomme ce jeu que sur la configuration
+Debug (`ASSETCATALOG_COMPILER_APPICON_NAME`) : **la Release garde l'icone Icon
+Composer**, verifiable sur le paquet produit par `CFBundleIconName` dans son
+`Info.plist`. La regenerer :
+
+```
+cd applications/mobile
+swift scripts/make-dev-icon.swift \
+  assets/storyteller-ios.icon/Assets/Storyteller_Logo.png assets/icon-dev.png
+```
+
+Le script consigne les trois pieges mesures en la fabriquant, tous invisibles au
+raisonnement : `NSString.draw` **ne suit pas** la matrice du contexte alors que le
+dessin d'une image la suit (d'ou le texte rendu a part puis pose tourne) ; sur une
+diagonale a 45 degres la largeur d'un bandeau et le decalage de ses sommets sur les
+axes different d'un facteur racine de 2 ; et le centre d'une boite de texte n'est pas
+celui de son encre, l'interligne et les jambages la decalant.
 
 **Le travail de tous les jours se fait dans la version dev**, comme avant. La build
 Release ne se refait qu'a la demande du user, quand il veut figer une version
