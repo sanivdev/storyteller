@@ -1547,6 +1547,71 @@ d'écrire une ligne de dessin aurait économisé tout ce détour.
 | `essai-glass-container` | l'imitation SVG complète, fonctionnelle — gardée comme point de comparaison |
 | `essai-barre-interactive` | identique à `ios-only`, c'est la branche d'où vient la fusion |
 
+### Session du 2026-09-03 — le suivi de narration se mesure sous la barre, commité
+
+Symptôme du user : depuis que le texte passe **derrière** la barre du haut, la phrase
+lue se repose trop haut à chaque palier — la position de retour de focus a « monté ».
+
+**Cause, et c'est une dette laissée par la session « barre en verre ».** Les trois
+hauteurs du suivi de narration sont des **proportions de `window.innerHeight`**
+(`EPUBView.swift`) :
+
+- `recenterTriggerRatio = 0.70` — le seuil bas ;
+- `readingLandingRatio = 0.12` — où la phrase atterrit ;
+- `placementAnchorRatio = 0.35` — les arrivées délibérées (highlight, sommaire,
+  résultat de recherche).
+
+Elles ont été réglées à l'œil **quand la prop parasite `marginTop` descendait encore la
+WebView sous la barre** : `y = 0` en JavaScript voulait alors dire « juste sous la
+barre », et `innerHeight` ne comptait que la zone lisible. Corriger cette prop — le but
+même de la barre en verre — a déplacé le repère sans que personne ne rouvre ces
+constantes.
+
+Chiffré sur l'appareil du user (écran 693 pt, barre ~91 pt) :
+
+| | avant le verre | bug | après |
+|---|---|---|---|
+| atterrissage | ~163 pt | **~83 pt** (derrière la barre) | ~163 pt |
+| seuil | ~512 pt | ~485 pt | ~512 pt |
+| ancre de placement | ~302 pt | ~243 pt | ~302 pt |
+
+**Correctif : les ratios ne bougent pas** (ce sont les valeurs réglées à l'usage), ils
+se mesurent depuis le bas de la barre et sur la hauteur réellement lisible. Deux
+helpers dans le script injecté, `storyteller.readableTop()` / `readableHeight()`, qui
+lisent `--st-padding-top` — la hauteur de barre est **déjà** dans la page, rien de neuf
+ne traverse le pont.
+
+Deux conséquences voulues :
+
+- **« entièrement visible » exclut ce qui est sous la barre** (`bounds.top >=
+  readableTop`). Mesuré depuis 0, une phrase à moitié cachée comptait comme bien placée
+  et **ne redescendait jamais**.
+- **L'espace de fin de chapitre** se dimensionne sur la même hauteur utile, sinon la
+  dernière phrase ne s'arrête plus au même endroit que le seuil.
+
+#### La règle à tenir
+
+**Une constante géométrique du lecteur exprimée en proportion de `window.innerHeight`
+est fausse d'une hauteur de barre.** Le repère JavaScript commence au haut de l'écran,
+derrière la barre ; `innerHeight` compte des pixels que le lecteur ne voit pas. Toute
+nouvelle valeur de ce genre se mesure sur `storyteller.readableHeight()`, décalée de
+`readableTop()` — jamais sur le viewport brut. Les quatre points existants sont
+corrigés ; c'est le genre de piège qui remord à la prochaine valeur ajoutée.
+
+C'est aussi la **deuxième** conséquence tardive du même bug de prop : la première était
+les retraits latéraux comptés deux fois, notée plus haut dans ce fichier. Corriger un
+repère de coordonnées invalide **tout ce qui a été réglé à l'œil dans l'ancien**.
+
+*Non instrumenté :* le diagnostic est un raisonnement géométrique, appuyé sur les
+relevés des sessions précédentes (91 pt de barre, 693 pt d'écran), pas sur une sonde
+posée ce jour-là. Ce qui l'a rendu acceptable ici, contrairement aux cas de la règle
+« sonder d'abord » : le correctif est **visuellement auto-vérifiable** — la phrase se
+repose au bon endroit ou pas. Si un symptôme voisin revient, c'est cette prémisse qu'il
+faut mesurer avant de retoucher.
+
+**Vérifié : `node --check` sur le script injecté extrait, compilation `xcodebuild`
+complète, puis build sur l'iPhone du user — validé par lui.**
+
 ### Bugs connus, en attente
 
 1. ~~**Import de police personnalisée.**~~ **Résolu le 2026-09-02**, vérifié par le user
