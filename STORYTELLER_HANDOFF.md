@@ -1239,6 +1239,13 @@ modification compile sans passer par l'appareil :
 `curl -o /dev/null -w "%{http_code}" "http://localhost:8081/.expo/.virtual-metro-entry.bundle?platform=ios&dev=true"`
 (l'entrée est **virtuelle** : `/index.bundle` renvoie 404 dans ce monorepo).
 
+**Ne jamais tuer ce Metro-là.** C'est celui auquel l'iPhone du user est branché : un
+`pkill -f "expo start"` après une vérification de compilation lui a donné
+« Could not connect to development server » (session du 2026-09-03). Le lancer en tâche
+de fond et l'y laisser. Pour vérifier qu'il est joignable depuis l'appareil, interroger
+l'IP du Mac et pas seulement `localhost` :
+`curl -o /dev/null -w "%{http_code}" "http://$(ipconfig getifaddr en0):8081/.expo/.virtual-metro-entry.bundle?platform=ios&dev=true"`.
+
 **Tout a été vérifié par le user sur son iPhone**, point par point.
 
 ### Session du 2026-09-02 — un tap n'importe où masque la barre du bas, commité
@@ -1460,6 +1467,85 @@ Ce qui a marché, une fois la décision prise :
 L'imitation entière (flou dans la page, barre translucide) a été construite pour
 contourner un obstacle qui n'existait pas. Elle est conservée mais **n'a plus lieu
 d'être** : le vrai verre fait le travail.
+
+### Session du 2026-09-03 — le retour au toucher des boutons de barre, commité
+
+Demande du user : retrouver dans l'app « l'effet qu'Apple met quand tu cliques sur des
+boutons ». Trois conventions cohabitaient — aplat gris arrondi (`Button variant="ghost"`,
+`active:bg-secondary`), fondu d'opacité (`TouchableOpacity` du logo), rien du tout — et
+aucune n'était celle d'iOS.
+
+**Résultat : `GlassBar` porte `isInteractive`, et c'est tout.** Le verre de la barre
+répond lui-même au doigt ; les boutons qu'elle contient ne portent **aucun matériau**,
+ce sont de simples `Pressable`. `components/ui/glass.tsx` ne dessine plus rien —
+174 lignes, pas une ligne de géométrie ni de couleur calculée (hors repli non-iOS 26).
+
+Le composant est branché sur les deux barres : `app/(root)/index.tsx` (Library) et
+`components/Epub.tsx` (lecteur, via `Toolbar` et les cinq `toolbarItems`). `BackButton`
+est laissé tel quel : il est partagé avec des écrans sans verre. Le logo de Library aussi
+— c'est une image, une lueur derrière se lirait mal (décision du user).
+
+#### Ce qui est mesuré, et qui ferme des pistes
+
+Quatre configurations essayées sur l'iPhone du user, chacune en un reload Metro (**tout
+est en TypeScript, aucun rebuild natif de toute la session**) :
+
+| Configuration | Résultat mesuré |
+|---|---|
+| capsule `clear` permanente sur le bouton | rond gris visible **au repos** — rejeté |
+| capsule créée à l'appui (`{style, animate}`) | « le fond du bouton se grise » — rejeté |
+| `GlassContainer` (`UIGlassContainerEffect`, `spacing`) | ne fond pas la capsule dans la barre — rejeté |
+| `isInteractive` sur **la barre** | **retenu** |
+
+**La conclusion qui ferme le sujet : `UIGlassEffect` allume la FORME ENTIÈRE, il ne
+localise pas autour du doigt.** Donc *localisé ⇒ capsule* : la seule façon d'obtenir une
+lueur près du doigt en natif est que le verre réactif soit petit, c'est-à-dire une
+capsule sur le bouton — ce que le user rejette. **Il n'y a pas de troisième voie
+native.** La barre de recherche d'iOS que le user a citée en exemple s'allume elle aussi
+en entier ; elle a simplement la taille d'une pilule, pas la largeur de l'écran.
+
+Deux règles qui en découlent, valables pour toute nouvelle surface :
+
+1. **Du verre imbriqué dans du verre, ce sont deux matériaux empilés**, et ça se lit
+   comme une dalle grise sur le glyphe — jamais comme une barre qui s'allume. Un bouton
+   dans une barre en verre ne porte pas de verre.
+2. **`glassEffectUnion(id:namespace:)`** (que le user a trouvé dans la doc Apple)
+   **ne répond pas à ce besoin** : la doc dit elle-même « *even when your content is at
+   rest* » — c'est un outil de **forme au repos**, qui fait lire plusieurs capsules comme
+   une seule pilule. Aucun rapport avec le retour au toucher. C'est de la SwiftUI ;
+   `expo-glass-effect` n'expose que la brique UIKit (`spacing`), pas l'`id`/`namespace`.
+   Ce serait l'outil si on voulait un jour que la barre du lecteur devienne **un groupe
+   de boutons flottant en pilule** plutôt qu'un bandeau pleine largeur — chantier de
+   design, pas de correction.
+
+#### L'imitation construite puis jetée, et ce qu'elle a coûté
+
+Entre-temps, une lueur radiale a été **dessinée à la main** : `Svg`/`RadialGradient`
+centré sur le bouton, position obtenue par `measureLayout` contre la racine de la barre,
+fondu en `Animated` de React Native (**pas Reanimated** : il lit « Réduire les
+animations » au démarrage et aurait laissé la lueur bloquée à son opacité de départ sur
+cet appareil). Ça marchait, le user l'a validée à l'écran — puis **rejetée sur le
+principe** : « je ne suis pas à l'aise avec le fait de compliquer mon code en ne passant
+pas par la voie `isInteractive` ». 111 lignes supprimées.
+
+**Elle n'aurait pas dû être écrite.** La configuration gagnante — `isInteractive` sur la
+barre — n'avait *jamais* été essayée quand j'ai commencé à dessiner. J'ai supposé que la
+voie native était fermée après un seul essai non instrumenté, et j'ai construit
+l'alternative sur cette supposition. **C'est exactement l'erreur consignée à la session
+du 2026-09-02 au soir**, à l'identique : une déduction plausible sur une prémisse non
+vérifiée, et tout ce qui suit bâti dessus. La règle « sonder d'abord » ne vaut pas que
+pour les bugs — elle vaut aussi pour « cette API ne sait pas faire ce que je veux ».
+
+Ici le sondage coûtait **un reload Metro**. Épuiser les configurations natives avant
+d'écrire une ligne de dessin aurait économisé tout ce détour.
+
+#### État des branches à la fin de la session
+
+| Branche | Contenu |
+|---|---|
+| `ios-only` | **fusionné**, vérifié par le user sur son iPhone |
+| `essai-glass-container` | l'imitation SVG complète, fonctionnelle — gardée comme point de comparaison |
+| `essai-barre-interactive` | identique à `ios-only`, c'est la branche d'où vient la fusion |
 
 ### Bugs connus, en attente
 
