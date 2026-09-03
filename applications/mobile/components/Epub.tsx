@@ -35,7 +35,7 @@ import { MiniPlayer } from "./MiniPlayer"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { Group } from "./ui/Group"
-import { GlassSurface } from "./ui/glass"
+import { GlassBar } from "./ui/glass"
 
 type Props = {
   book: BookWithRelations
@@ -402,8 +402,13 @@ export function Epub({ book, format, locator }: Props) {
             material reads it. The glass looked inert only because the `marginTop`
             prop name was read by Yoga as a real layout margin, so the WebView
             started right below the bar and there was nothing behind it to blur.
-            See the 2026-09-02 evening session in STORYTELLER_HANDOFF.md. */}
-        <GlassSurface
+            See the 2026-09-02 evening session in STORYTELLER_HANDOFF.md.
+
+            A GlassBar rather than a GlassSurface: pressing one of its buttons
+            lights the bar up around that button, which is what UIKit does
+            inside its own bars. `overflow: hidden` matters here - it is what
+            keeps the glow inside the rounded bottom corners. */}
+        <GlassBar
           style={{
             borderBottomLeftRadius: 28,
             borderBottomRightRadius: 28,
@@ -419,7 +424,7 @@ export function Epub({ book, format, locator }: Props) {
             <BackButton />
             <Toolbar mode="text" />
           </Group>
-        </GlassSurface>
+        </GlassBar>
       </View>
       {menuAnchor && (
         <SelectionMenu

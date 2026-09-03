@@ -13,7 +13,7 @@ import {
 import { BookThumbnail } from "@/components/BookThumbnail"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { Group } from "@/components/ui/Group"
-import { GlassIconButton, GlassSurface } from "@/components/ui/glass"
+import { GlassBar, GlassIconButton } from "@/components/ui/glass"
 import { Icon } from "@/components/ui/icon"
 import { Menu } from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
@@ -170,7 +170,7 @@ export default function Home() {
           setHeaderHeight((current) => (current === height ? current : height))
         }}
       >
-        <GlassSurface
+        <GlassBar
           style={{
             borderBottomLeftRadius: 28,
             borderBottomRightRadius: 28,
@@ -222,7 +222,7 @@ export default function Home() {
               </GlassIconButton>
             </Menu>
           </Group>
-        </GlassSurface>
+        </GlassBar>
       </View>
       <MiniPlayerWidget />
     </View>
