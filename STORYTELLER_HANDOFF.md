@@ -1925,17 +1925,33 @@ l'arbre React Native : il est dans le placement de la vue SwiftUI hebergee, la o
 d'une vue a l'ecran ». Aucune mise en page RN ne pouvait l'atteindre, et c'est ce que les
 deux tentatives precedentes essayaient de faire.
 
-**Correctif : `SkipIntervalPicker` sort du `<Host>`.** C'est un `Pressable` React Native
-qui ouvre un `ActionSheetIOS` ; la valeur courante porte un ✓ (une feuille n'a pas de
-coche, le menu en avait une), et la ligne garde le bleu systeme (#007AFF / #0A84FF) pour
-etre visuellement identique. Les quatre lignes changent ensemble. **Verifie par le user.**
+**Premier correctif, fonctionnel mais abandonne :** sortir du `<Host>` — un `Pressable`
+React Native ouvrant un `ActionSheetIOS`. Ca marchait, et le user a pose la bonne
+question : « c'est moins propre non ? ». Oui, sur trois points — le bleu systeme ecrit en
+dur (#007AFF / #0A84FF) au lieu d'heriter du tint, la coche remplacee par un `✓` colle
+dans une chaine, et le chevron redessine. On reprenait a la main ce que la plateforme
+donnait.
 
-C'est la deuxieme fois que la meme conclusion tombe apres le `Switch` : **une vue
-`@expo/ui` dans un `<Host>` ne se laisse corriger ni par une taille reservee ni par
-l'alignement ; sur iOS, prendre l'equivalent React Native.** Et le corollaire de methode,
-neuf celui-la : `onLayout` **ne suffit pas** a innocenter la mise en page RN pour ce type
-de vue — quand il dit que tout est symetrique alors que l'ecran dit le contraire, c'est
-le `Host` qui ment, pas la mesure.
+**Correctif retenu : toute la ligne passe en SwiftUI.** Un seul `Host` contenant un
+`HStack` — libelle en `Text` SwiftUI, `Spacer`, puis le `Picker` en menu. Le libelle et
+la valeur sont alignes **l'un contre l'autre par SwiftUI** : la couture entre les deux
+moteurs, celle sur laquelle ils se decalaient, n'existe plus. Menu deroulant, coche et
+tint natifs sont revenus. **Verifie par le user.**
+
+Detail qui compte : la hauteur (34 pt) est **donnee** au `Host`, pas mesuree depuis son
+contenu — la largeur vient de RN (`width: "100%"`), la hauteur est fixee, SwiftUI dispose
+dedans. Sans ca, la taille remontant en retard, la ligne sauterait une fois a l'arrivee.
+`lineLimit(1)` tient le libelle sur une ligne.
+
+**La regle a corriger dans les notes precedentes :** « sur iOS, prendre l'equivalent
+React Native » valait pour le `Switch`, ou l'equivalent existe a l'identique. Pour une
+vue qui n'a pas d'equivalent RN (un menu deroulant natif), la bonne sortie n'est pas de
+la reconstruire cote RN mais de **faire passer toute la ligne du cote SwiftUI**, pour
+qu'il n'y ait plus rien a aligner entre les deux mondes.
+
+Et le corollaire de methode, neuf celui-la : `onLayout` **ne suffit pas** a innocenter la
+mise en page RN pour ce type de vue — quand il dit que tout est symetrique alors que
+l'ecran dit le contraire, c'est le `Host` qui ment, pas la mesure.
 
 
 ### Bugs connus, en attente
