@@ -1612,6 +1612,160 @@ faut mesurer avant de retoucher.
 **Vérifié : `node --check` sur le script injecté extrait, compilation `xcodebuild`
 complète, puis build sur l'iPhone du user — validé par lui.**
 
+### Session du 2026-09-03 — la barre du bas remplacee par trois boutons flottants
+
+Branche **`plus-de-barre-bas-anymore`**, non fusionnee : le user veut la comparer a
+`main` a l'usage avant de trancher. Tout est en TypeScript, **aucun rebuild natif de
+toute la session** — chaque essai a coute un reload Metro.
+
+#### Ce qui disparait
+
+`components/MiniPlayer.tsx` est **supprime**, et avec lui le slider de progression, la
+vignette de couverture et son tap vers les details du livre, le titre de chapitre,
+« pg. X / Y » et le pourcentage. Le user a explicitement abandonne l'acces aux details
+depuis le lecteur : ils restent joignables depuis la Bibliotheque.
+
+Toute la machinerie de masquage tombe avec la barre : `miniPlayerHidden`, le masquage au
+defilement vers le bas, la bascule au tap et le retour au double-tap. **`onMiddleTouch`
+n'a plus aucun ecouteur** — le natif emet toujours l'evenement, plus personne ne
+l'ecoute. Un tap au milieu du texte ne fait donc plus rien ; les taps lateraux en butee
+de chapitre, le tap sur highlight et le double-tap sont intacts.
+
+#### Ce qui le remplace — `components/PlayerControls.tsx`
+
+Trois glyphes nus en bas de l'ecran, **sans capsule ni materiau**, poses sur une bande ou
+le texte se fond dans la couleur de page. Rendu seulement en `format !== "ebook"`.
+
+Le user a d'abord demande du **Liquid Glass**, puis un **flou progressif** facon
+« scroll edge effect » d'iOS 26, puis s'est arrete sur un **degrade vers la couleur de
+fond**. Ce dernier choix a un effet secondaire heureux : il evite d'ajouter `expo-blur`
+(le projet n'a aucun outil de flou), donc rien de natif ne bouge — `react-native-svg`
+etait deja la.
+
+*A savoir si le flou revient sur la table :* le vrai scroll edge effect d'Apple ne
+s'applique qu'a une `UIScrollView` native et notre texte defile dans une WebView Readium.
+Il faudrait l'imiter en empilant des bandes de flou d'intensite croissante.
+
+Reglages, tous en tete du fichier :
+
+| Constante | Valeur | Role |
+|---|---|---|
+| `SKIP_SIZE` / `PLAY_SIZE` | 36 / 40 | taille des glyphes |
+| `HIT_SIZE` | 56 | zone de touche autour de chacun |
+| `GAP` | 6 | ecart **entre zones de touche** |
+| `ROW_LIFT` | 0 | la rangee repose sur la zone sure |
+| `TEXT_CLEARANCE` | 8 | du haut des glyphes a la fin du texte |
+| `FADE_HEIGHT` | 104 | longueur du degrade |
+
+**Le piege de reglage, revenu trois fois :** ces constantes ne decrivent pas ce qui se
+voit. Un glyphe de 36 dans une boite de 56, lui-meme dessine plus petit que sa viewBox,
+ajoute une trentaine de points invisibles a `GAP` et une douzaine a `TEXT_CLEARANCE`.
+Chaque fois que le user a demande « plus pres », la valeur a corriger etait bien plus
+petite que l'ecart annonce.
+
+#### Le degrade : deux defauts corriges, tous deux mesures a l'oeil du user
+
+Premiere version, 56 pt de haut et une rampe lineaire a deux arrets : **le texte etait
+coupe net**, pas efface. Deux causes cumulees.
+
+1. **56 pt, c'est moins d'une ligne et demie.** Le haut d'une ligne restait presque
+   opaque quand son bas avait deja disparu. Porte a 104 pt.
+2. **Une rampe lineaire casse a ses deux bouts.** L'opacite y change de pente d'un coup
+   et l'oeil lit ces deux cassures comme des bords francs — bande de Mach, au pire sur du
+   texte noir sur blanc. La rampe est passee en **smoothstep sur treize arrets**.
+
+La bande est coupee en deux : une `View` pleine pour la partie opaque, le SVG pour le
+seul degrade. Les offsets sont alors la rampe elle-meme, sans remise a l'echelle contre
+une hauteur qui depend de la zone sure — **et ils redeviennent des enfants litteraux, ce
+que le type de `LinearGradient` exige** : un `.map()` en enfant unique est refuse
+(`Element[]` n'est pas `ReactElement`). Le hook pre-commit l'a attrape.
+
+#### Les deux animations, en `Animated` de React Native
+
+Demandees par le user : un saut fait tourner la fleche d'un tour complet (450 ms) ;
+play/pause se remplacent en deux temps (l'ancien glyphe retrecit et s'efface en 90 ms,
+le nouveau grandit en 130 ms avec un leger depassement).
+
+**Pas Reanimated, et c'est le point a ne pas perdre :** il lit « Reduire les animations »
+au demarrage, reglage actif sur l'appareil du user, et laisserait ces deux animations
+mortes. C'est la meme cause que les dialogues invisibles du 2026-09-02. Choix assume,
+signale au user : on passe outre un reglage d'accessibilite qu'il a active, pour deux
+micro-animations sur un appui volontaire.
+
+#### L'icone de saut : trois dessins maison, trois echecs
+
+Le user voulait le cercle avec le nombre de secondes au centre, comme ElevenReader.
+J'ai voulu le dessiner parce que SF Symbols ne fournit `gobackward.N` que pour quelques
+valeurs fixes alors que l'intervalle est reglable. Trois tentatives :
+
+1. **Tete ecrite en coordonnees fixes, dessinee a plat** alors que l'extremite de l'arc
+   arrive inclinee de 30 degres. Pointait a l'horizontale la ou le cercle ne va pas.
+2. **Tete construite depuis la tangente**, posee sur l'extremite opposee. Corrigeait un
+   defaut reel (la fleche marque le bout vers lequel le mouvement va) mais restait faux.
+3. **Cotes relevees au pixel sur le vrai symbole** — `NSImage(systemSymbolName:)` rendu
+   en 235x248 par un script `swift`, puis mesure : centre (116,5 / 134), rayon median 90,
+   ouverture ±32°, tete pointe (91 / 46) et base verticale x=137 de y=18 a 74. **La tete
+   d'Apple est plate, pas tangentielle** : un triangle horizontal a cheval sur le haut du
+   cercle. Toujours refuse par le user.
+
+C'est **le user qui a coupe court** : « reprends l'icone de l'ancienne barre ». Et le
+rendu de controle de ma troisieme version — mon propre path redessine en PNG par un
+script `swift` — montrait que **l'arc lui-meme etait faux**, reduit a un fragment en bas
+du cercle. Je ne l'avais jamais regarde.
+
+**`RotateCcw` / `RotateCw` de lucide**, celles que portait la barre supprimee, sont
+revenues, a 36 pt avec le nombre par-dessus.
+
+**La regle qui en sort, et elle est plus large que les icones :** avant de redessiner ce
+qu'une bibliotheque fournit deja, essayer ce qu'elle fournit. C'est le meme detour que
+l'imitation SVG du retour au toucher (session du 2026-09-03, matin), abandonnee elle
+aussi apres coup au profit d'`isInteractive`. Deux fois en deux jours.
+
+Et le corollaire de methode : **rendre son propre travail et le regarder**. La sonde qui
+a tranche (rasteriser le glyphe en ASCII, puis le rendre en PNG) coutait dix lignes et
+n'est venue qu'a la troisieme tentative.
+
+#### Ce qui reste a faire : la scroll bar de chapitre
+
+Decidee avec le user, **pas commencee**, remise a une session neuve pour la fenetre de
+contexte. Cahier des charges arrete :
+
+- **sur le bord droit**, pour le chapitre en cours ;
+- **visible seulement quand c'est le doigt du lecteur qui fait defiler** — elle
+  s'efface apres. Le defilement de suivi de narration ne doit pas la montrer ;
+- **attrapable** : on la tire pour parcourir le chapitre ;
+- **le tap lateral en butee de chapitre a la priorite.** Quand on est en fin de chapitre,
+  un tap dans les 20 % de droite passe au chapitre suivant ; la scroll bar ne doit pas
+  lui voler ce toucher.
+
+Analyse technique deja faite, **rebuild natif obligatoire** :
+
+- le seul signal qui sort aujourd'hui est `onScroll`, qui ne porte **que la direction**
+  (`Readium.types.ts`). Il faut y ajouter la progression dans le chapitre (`scrollTop`,
+  `scrollHeight`, hauteur lisible) ;
+- il faut une fonction d'ecriture (`setChapterProgression`) pour que le doigt sur la
+  pastille fasse defiler la page ;
+- **piege prevu :** le script injecte filtre deja son propre defilement de suivi pour ne
+  pas le faire passer pour un geste. La pastille doit bouger dans les **deux** cas, sinon
+  elle ment pendant la narration — donc deux chemins distincts, pas un seul evenement ;
+- tirer la pastille est un vrai geste du lecteur : ca doit **armer le cooldown** de
+  recentrage, comme un defilement ordinaire.
+
+*A verifier au passage :* la bande du bas fait environ 150 pt sur l'appareil du user. La
+derniere phrase d'un chapitre s'arrete au seuil de recentrage (70 % de
+`readableHeight()`), donc a ~30 % du bas, soit bien au-dessus de la bande — elle ne
+devrait jamais finir dans le degrade. **Raisonne, pas mesure.** Si le user signale une
+fin de chapitre avalee par le degrade, c'est cette premisse qu'il faut mesurer, et le
+correctif serait de declarer la bande au script injecte comme on l'a fait pour la barre
+du haut.
+
+#### Etat des branches
+
+| Branche | Contenu |
+|---|---|
+| `plus-de-barre-bas-anymore` | ce chantier, **non fusionne**, a comparer a l'usage |
+| `ios-only` | la barre du bas d'origine |
+
 ### Bugs connus, en attente
 
 1. ~~**Import de police personnalisée.**~~ **Résolu le 2026-09-02**, vérifié par le user
