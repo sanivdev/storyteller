@@ -35,6 +35,7 @@ import {
   deleteHighlight,
   getBookHighlights,
   getHighlight,
+  getHighlightedBookUuids,
   updateHighlight,
 } from "@/database/highlights"
 import { updateBookPosition } from "@/database/positions"
@@ -439,6 +440,12 @@ export const localApi = createApi({
       },
       providesTags: () => ["Highlights"],
     }),
+    listHighlightedBookUuids: build.query<UUID[], void>({
+      async queryFn() {
+        return { data: await getHighlightedBookUuids() }
+      },
+      providesTags: () => ["Highlights"],
+    }),
     listStatuses: build.query<Status[], void>({
       async queryFn() {
         return { data: await getStatuses() }
@@ -598,6 +605,8 @@ export const {
   useDeleteServerMutation,
   useDownloadBookMutation,
   useGetBookHighlightsQuery,
+  useLazyGetBookHighlightsQuery,
+  useListHighlightedBookUuidsQuery,
   useGetBookPositionsQuery,
   useGetBookQuery,
   useGetBookPreferencesQuery,

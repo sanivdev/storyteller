@@ -211,6 +211,11 @@ export default function Home() {
                   },
                 },
                 {
+                  id: "export-highlights",
+                  title: "Export highlights",
+                  onPress: () => router.push("/export-highlights"),
+                },
+                {
                   id: "settings",
                   title: "Settings",
                   onPress: () => router.push("/settings"),

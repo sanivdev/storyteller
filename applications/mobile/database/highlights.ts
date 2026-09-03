@@ -33,6 +33,17 @@ export async function getBookHighlights(bookUuid: UUID) {
     .execute()
 }
 
+/** The books with at least one highlight, for the export sheet's list. */
+export async function getHighlightedBookUuids() {
+  const rows = await db
+    .selectFrom("highlight")
+    .select("bookUuid")
+    .distinct()
+    .execute()
+
+  return rows.map((row) => row.bookUuid)
+}
+
 export async function createHighlight(highlight: NewHighlight) {
   await db
     .insertInto("highlight")

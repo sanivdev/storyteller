@@ -65,6 +65,7 @@ import {
   down as insertWidgetSkipIntervalsPreferenceDown,
   up as insertWidgetSkipIntervalsPreferenceUp,
 } from "./1788566400000_insert_widget_skip_intervals_preference"
+import { up as deleteContextlessHighlightsUp } from "./1788652800000_delete_contextless_highlights"
 
 export const migrations = {
   "1757893743063_init": {
@@ -136,5 +137,8 @@ export const migrations = {
   "1788566400000_insert_widget_skip_intervals_preference": {
     up: insertWidgetSkipIntervalsPreferenceUp,
     down: insertWidgetSkipIntervalsPreferenceDown,
+  },
+  "1788652800000_delete_contextless_highlights": {
+    up: deleteContextlessHighlightsUp,
   },
 }

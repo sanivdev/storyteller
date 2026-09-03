@@ -56,6 +56,15 @@ export default function ModalLayout() {
         }}
       />
       <Stack.Screen
+        name="export-highlights"
+        options={{
+          presentation: "formSheet",
+          sheetAllowedDetents: [0.6, 1],
+          sheetGrabberVisible: false,
+          sheetLargestUndimmedDetentIndex: "none",
+        }}
+      />
+      <Stack.Screen
         name="readaloud-color"
         options={{
           presentation: "formSheet",
