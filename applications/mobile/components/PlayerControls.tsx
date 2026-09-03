@@ -66,71 +66,44 @@ const FADE_HEIGHT = 104
 /*
  * Geometry of the skip glyph, in its 24x24 box.
  *
- * Angles are degrees from twelve o'clock, turning clockwise, so the gap in the
- * circle straddles the top. The arrow head is worked out from the arc rather
- * than written down as coordinates: an end at 30 degrees has a tangent tilted
- * by 30 degrees, and a head drawn flat there points somewhere the circle does
- * not go. That is what made the first version look broken.
+ * Traced from Apple's own `gobackward.15`, rendered at 235x248 and measured:
+ * centre (116.5, 134), median radius 90, opening about 32 degrees either side
+ * of twelve o'clock, and an arrow head whose tip is at (91, 46) with a vertical
+ * base at x=137 running from y=18 to y=74.
+ *
+ * The head is flat, not tangential. It is a horizontal triangle straddling the
+ * top of the circle and overhanging it, pointing the way the skip travels -
+ * left to rewind, right to go forward. Two earlier attempts built it from the
+ * arc's tangent instead, which is a reasonable-sounding construction Apple does
+ * not use, and both looked wrong on screen.
  */
 const CENTRE = 12
 const RADIUS = 8.2
-/** Half the opening at the top - the head sits at each end of it. */
-const GAP_ANGLE = 30
-const HEAD_LENGTH = 6
-const HEAD_HALF_WIDTH = 2.2
-/** How much of the head sits past the end of the arc rather than behind it. */
-const HEAD_AHEAD = 0.75
+/** Half the opening at the top. */
+const GAP_ANGLE = 32
 
-function onCircle(degrees: number) {
-  const radians = (degrees * Math.PI) / 180
-  return {
-    x: CENTRE + RADIUS * Math.sin(radians),
-    y: CENTRE - RADIUS * Math.cos(radians),
-  }
-}
+const SYMBOL_SCALE = RADIUS / 90
+const fromSymbol = (x: number, y: number) =>
+  [
+    CENTRE + (x - 116.5) * SYMBOL_SCALE,
+    CENTRE + (y - 134) * SYMBOL_SCALE,
+  ] as const
+const HEAD_TIP = fromSymbol(91, 46)
+const HEAD_TOP = fromSymbol(137, 18)
+const HEAD_BOTTOM = fromSymbol(137, 74)
 
 function point(degrees: number) {
-  const { x, y } = onCircle(degrees)
+  const radians = (degrees * Math.PI) / 180
+  const x = CENTRE + RADIUS * Math.sin(radians)
+  const y = CENTRE - RADIUS * Math.cos(radians)
   return `${x.toFixed(3)} ${y.toFixed(3)}`
 }
 
-/**
- * A triangle straddling the end of the arc, pointing the way the skip travels.
- *
- * Its base crosses the arc radially, so it reads as the arc's own tip rather
- * than as something stuck on the end of it - the same build as Apple's
- * `gobackward`.
- */
+/** Mirrors the head for a forward skip; the box is symmetrical about x = 12. */
 function arrowHead(forward: boolean) {
-  // The head caps the end the movement travels TOWARDS, which is the far side
-  // of the opening: going anticlockwise from the right-hand end crosses the gap
-  // leftwards, so a rewind is marked on the right and points left. Putting it on
-  // the near end instead drew an arrow leaving the circle, which is what looked
-  // wrong.
-  const end = forward ? -GAP_ANGLE : GAP_ANGLE
-  const radians = (end * Math.PI) / 180
-  // Tangent, in the direction the arrow travels: clockwise for a forward skip,
-  // anticlockwise for a rewind.
-  const way = forward ? 1 : -1
-  const tx = way * Math.cos(radians)
-  const ty = way * Math.sin(radians)
-  const { x, y } = onCircle(end)
-
-  const tip = [
-    x + tx * HEAD_LENGTH * HEAD_AHEAD,
-    y + ty * HEAD_LENGTH * HEAD_AHEAD,
-  ]
-  const base = [
-    x - tx * HEAD_LENGTH * (1 - HEAD_AHEAD),
-    y - ty * HEAD_LENGTH * (1 - HEAD_AHEAD),
-  ]
-
-  return [
-    `M ${tip[0]!.toFixed(3)} ${tip[1]!.toFixed(3)}`,
-    `L ${(base[0]! - ty * HEAD_HALF_WIDTH).toFixed(3)} ${(base[1]! + tx * HEAD_HALF_WIDTH).toFixed(3)}`,
-    `L ${(base[0]! + ty * HEAD_HALF_WIDTH).toFixed(3)} ${(base[1]! - tx * HEAD_HALF_WIDTH).toFixed(3)}`,
-    "Z",
-  ].join(" ")
+  const at = ([x, y]: readonly [number, number]) =>
+    `${(forward ? 2 * CENTRE - x : x).toFixed(3)} ${y.toFixed(3)}`
+  return `M ${at(HEAD_TIP)} L ${at(HEAD_TOP)} L ${at(HEAD_BOTTOM)} Z`
 }
 
 /**
