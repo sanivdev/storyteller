@@ -1749,13 +1749,53 @@ class EPUBView: ExpoView {
         return await navigator.goBackward(options: .animated)
     }
 
-    /// The reader dragging the scroll bar's thumb. Only ever the chapter on
-    /// screen, so `evaluateJavaScript` talking to the current spread alone is
-    /// what we want here.
+    /// The chapter on screen, among the ones Readium keeps built. Its
+    /// neighbours are laid out beside it inside the pagination view, so the one
+    /// whose middle falls inside the navigator is the one being read.
+    func currentSpreadWebView() -> WKWebView? {
+        guard let navigator else { return nil }
+        let bounds = navigator.view.bounds
+        return spreadWebViews().first { webView in
+            let frame = webView.convert(webView.bounds, to: navigator.view)
+            return frame.midX >= bounds.minX && frame.midX <= bounds.maxX
+        }
+    }
+
+    /// The reader dragging the scroll bar's thumb.
+    ///
+    /// Moved on the scroll view rather than through `scroller.scrollTop`,
+    /// because the toolbar's height is reserved as a *scroll inset* and
+    /// JavaScript cannot see it: the document's top boundary sits at
+    /// `contentOffset.y == -contentInset.top`, and the whole inset collapses
+    /// onto `scrollTop == 0`. Scrubbing to the top in JavaScript therefore
+    /// landed on `contentOffset.y == 0`, a toolbar's height too low, with the
+    /// first lines of the chapter hidden behind the glass bar. UIScrollView
+    /// knows the real range; only the end of the chapter agreed with it.
     func setChapterProgression(_ progression: Double) async {
         guard let navigator else { return }
         let clamped = min(1, max(0, progression))
-        _ = await navigator.evaluateJavaScript("storyteller.dragToProgression(\(clamped));")
+        // A drag is the reader's gesture like any other: it ends whatever
+        // animation was running and re-arms the cooldown that keeps the
+        // narration from taking the page back.
+        _ = await navigator.evaluateJavaScript("storyteller.noteDragScroll();")
+
+        guard let scrollView = currentSpreadWebView()?.scrollView else {
+            _ = await navigator.evaluateJavaScript("storyteller.dragToProgression(\(clamped));")
+            return
+        }
+
+        // `adjustedContentInset`, not `contentInset`: the scroll view's own
+        // boundaries are the adjusted ones. The toolbar's height is reserved as
+        // a content inset at the top, and the safe area adds the home
+        // indicator's height at the bottom - short by that much, the drag
+        // stopped just before the true end of the chapter.
+        let inset = scrollView.adjustedContentInset
+        let minY = -inset.top
+        let maxY = max(minY, scrollView.contentSize.height + inset.bottom - scrollView.bounds.height)
+        scrollView.setContentOffset(
+            CGPoint(x: scrollView.contentOffset.x, y: minY + (maxY - minY) * CGFloat(clamped)),
+            animated: false
+        )
     }
 
     func isAtScrollBoundary(end: Bool) async -> Bool {
@@ -2301,12 +2341,18 @@ extension EPUBView: EPUBNavigatorDelegate {
             // The reader dragging the thumb. It is as much their gesture as a
             // swipe, so it ends whatever animation was running and re-arms the
             // cooldown that keeps the narration from taking the page back.
+            storyteller.noteDragScroll = function noteDragScroll() {
+                storyteller.endProgrammaticScroll();
+                storyteller.noteUserScroll();
+            };
+
+            // Fallback only: the scrubbing itself is done on the native scroll
+            // view, which is the only place the toolbar's scroll inset exists.
             storyteller.dragToProgression = function dragToProgression(ratio) {
                 const scroller = document.scrollingElement || document.documentElement;
                 const maxScrollTop = Math.max(0, scroller.scrollHeight - window.innerHeight);
                 const clamped = Math.min(1, Math.max(0, ratio));
-                storyteller.endProgrammaticScroll();
-                storyteller.noteUserScroll();
+                storyteller.noteDragScroll();
                 scroller.scrollTop = maxScrollTop * clamped;
             };
 
