@@ -35,8 +35,12 @@ const HIT_SIZE = 56
  * 30 pt on top of this number, which is why it is so small.
  */
 const GAP = 6
-/** How far the row sits above the bottom of the safe area. */
-const ROW_LIFT = 16
+/**
+ * How far the row sits above the bottom of the safe area. Zero: the safe area
+ * already holds the row clear of the home indicator, and lifting it further
+ * only pushed the fade up with it.
+ */
+const ROW_LIFT = 0
 /**
  * Gap between the last of the text and the top of the glyphs.
  *
@@ -284,7 +288,8 @@ export function PlayerControls() {
     globalPrefs?.skipIntervals?.forward ??
     defaultPreferences.skipIntervals.forward
 
-  const rowBottom = insets.bottom + ROW_LIFT
+  // A floor for devices with no home indicator, where the inset is zero.
+  const rowBottom = Math.max(insets.bottom, 12) + ROW_LIFT
   // The text is fully gone this far up. HIT_SIZE is the touch target, wider
   // than the glyph it holds, so the clearance is measured from the top of that
   // box - the visible gap above the glyphs is a little larger than it says.
