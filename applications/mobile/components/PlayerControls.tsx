@@ -1,6 +1,21 @@
-import { Pause, Play, RotateCcw, RotateCw } from "lucide-react-native"
-import { ActivityIndicator, Pressable, View } from "react-native"
+import { Pause, Play } from "lucide-react-native"
+import { useEffect, useRef, useState } from "react"
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  Pressable,
+  Text,
+  View,
+} from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import Svg, {
+  Defs,
+  LinearGradient,
+  Path,
+  Rect,
+  Stop,
+} from "react-native-svg"
 
 import { defaultPreferences } from "@/database/preferencesTypes"
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -12,59 +27,222 @@ import {
   getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
 
-import { GlassSurface } from "./ui/glass"
-import { Icon } from "./ui/icon"
+/** Glyph sizes. The play triangle is the larger of the two, as on ElevenReader. */
+const SKIP_SIZE = 32
+const PLAY_SIZE = 40
+/** Touch target around each glyph, well past the 44pt minimum. */
+const HIT_SIZE = 56
+const GAP = 28
+/** How far the row sits above the bottom of the safe area. */
+const ROW_LIFT = 16
+/** Vertical run of the fade itself. Short on purpose - the text should go, not drift. */
+const FADE_HEIGHT = 56
 
-const SKIP_SIZE = 52
-const PLAY_SIZE = 64
-
-type ControlProps = {
-  accessibilityLabel: string
+/**
+ * A circle with an arrow head on it and the skip amount at its centre, drawn
+ * rather than picked from an icon set: Apple ships `gobackward.15` and friends
+ * only for a handful of fixed values, and the skip interval here is whatever
+ * the reader put in Settings.
+ *
+ * The circle and its arrow head live in the SVG; the number is a sibling text
+ * on top. That split is what lets the arrow spin without taking the number
+ * with it.
+ */
+function SkipGlyph({
+  forward,
+  color,
+  size,
+}: {
+  forward: boolean
+  color: string
   size: number
-  onPress: () => void
-  children: React.ReactNode
+}) {
+  // A near-full circle with a gap at the top, in a 24x24 box: the arc runs from
+  // 25 degrees round to 335, and the arrow head caps whichever end the skip
+  // travels towards.
+  const arc = "M 15.8 3.84 A 9 9 0 1 1 8.2 3.84"
+  const head = forward
+    ? "M 15.8 3.84 l -3.2 -2.2 l 0 4.4 z"
+    : "M 8.2 3.84 l 3.2 -2.2 l 0 4.4 z"
+
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d={arc}
+        stroke={color}
+        strokeWidth={1.7}
+        strokeLinecap="round"
+        fill="none"
+      />
+      <Path d={head} fill={color} />
+    </Svg>
+  )
 }
 
 /**
- * One floating control.
- *
- * Each button is its own glass surface, which is exactly the case where
- * `isInteractive` is right: the material that lights up is the button, so the
- * glow lands where the finger is. That is the opposite of a button sitting
- * inside a glass bar, where a second material would read as a grey slab on the
- * glyph - see `GlassBar` in `ui/glass.tsx`.
+ * Skip back / skip forward. Pressing it sends the arrow all the way round once,
+ * in the direction of the skip.
  */
-function Control({
-  accessibilityLabel,
-  size,
-  onPress,
-  children,
-}: ControlProps) {
+function SkipButton({
+  forward,
+  seconds,
+  color,
+}: {
+  forward: boolean
+  seconds: number
+  color: string
+}) {
+  // React Native's own Animated, not Reanimated: Reanimated reads Reduce Motion
+  // at startup and would leave these two animations dead on a device that has
+  // it on. See STORYTELLER_HANDOFF.md, "les dialogues invisibles".
+  const spin = useRef(new Animated.Value(0)).current
+
   return (
-    <GlassSurface
-      isInteractive
-      style={{ height: size, width: size, borderRadius: size / 2 }}
+    <Pressable
+      accessibilityLabel={`${forward ? "Forward" : "Rewind"} ${seconds} seconds`}
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={() => {
+        spin.setValue(0)
+        Animated.timing(spin, {
+          toValue: 1,
+          duration: 450,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start()
+        Storyteller.seekBy(forward ? seconds : -seconds)
+      }}
+      style={{
+        height: HIT_SIZE,
+        width: HIT_SIZE,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
     >
-      <Pressable
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="button"
-        onPress={onPress}
+      <Animated.View
         style={{
-          height: size,
-          width: size,
-          alignItems: "center",
-          justifyContent: "center",
+          transform: [
+            {
+              rotate: spin.interpolate({
+                inputRange: [0, 1],
+                outputRange: ["0deg", forward ? "360deg" : "-360deg"],
+              }),
+            },
+          ],
         }}
       >
-        {children}
-      </Pressable>
-    </GlassSurface>
+        <SkipGlyph forward={forward} color={color} size={SKIP_SIZE} />
+      </Animated.View>
+      <Text
+        allowFontScaling={false}
+        style={{
+          position: "absolute",
+          color,
+          fontSize: SKIP_SIZE * 0.34,
+          fontWeight: "600",
+          // The gap in the circle is at the top, so the number sits a touch low
+          // to stay optically centred in what is left of it.
+          marginTop: 1,
+        }}
+      >
+        {seconds}
+      </Text>
+    </Pressable>
+  )
+}
+
+/**
+ * Play / pause.
+ *
+ * The swap is two steps rather than a cross fade: the outgoing glyph shrinks
+ * away, and only then does the incoming one grow in. Both are short enough to
+ * read as one movement.
+ */
+function PlayButton({ color }: { color: string }) {
+  const isPlaying = useAppSelector(getIsPlaying)
+  const isLoading = useAppSelector(getIsAudioLoading)
+  const [shown, setShown] = useState(isPlaying)
+  const swap = useRef(new Animated.Value(1)).current
+
+  useEffect(() => {
+    if (shown === isPlaying) return
+
+    Animated.sequence([
+      Animated.timing(swap, {
+        toValue: 0,
+        duration: 90,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(swap, {
+        toValue: 1,
+        duration: 130,
+        easing: Easing.out(Easing.back(1.6)),
+        useNativeDriver: true,
+      }),
+    ]).start()
+
+    // Halfway through: the outgoing glyph has gone, nothing is on screen yet.
+    const swapAt = setTimeout(() => setShown(isPlaying), 90)
+    return () => clearTimeout(swapAt)
+  }, [isPlaying, shown, swap])
+
+  return (
+    <Pressable
+      accessibilityLabel={isPlaying ? "Pause" : "Play"}
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={() => {
+        if (isPlaying) {
+          Storyteller.pause()
+        } else {
+          // Matches the old mini player: starting from the buttons does not
+          // rewind on its own.
+          Storyteller.play(false)
+        }
+      }}
+      style={{
+        height: HIT_SIZE,
+        width: HIT_SIZE,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {isLoading ? (
+        <ActivityIndicator
+          accessibilityLabel="Loading audio"
+          accessibilityRole="progressbar"
+          size="small"
+        />
+      ) : (
+        <Animated.View
+          style={{
+            opacity: swap,
+            transform: [
+              {
+                scale: swap.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.4, 1],
+                }),
+              },
+            ],
+          }}
+        >
+          {shown ? (
+            <Pause color={color} fill={color} size={PLAY_SIZE} />
+          ) : (
+            <Play color={color} fill={color} size={PLAY_SIZE} />
+          )}
+        </Animated.View>
+      )}
+    </Pressable>
   )
 }
 
 /**
  * The reader's only audio controls: skip back, play/pause, skip forward,
- * floating over the text at the bottom of the screen.
+ * floating at the bottom of the screen over a band where the text fades out
+ * into the page colour.
  *
  * There is no scrubber and nothing to hide. In this app the audio follows the
  * eye - the reader scrolls, finds a passage and double taps it to start the
@@ -73,81 +251,79 @@ function Control({
  */
 export function PlayerControls() {
   const insets = useSafeAreaInsets()
-  const { foreground } = useColorTheme()
-  const isPlaying = useAppSelector(getIsPlaying)
-  const isLoading = useAppSelector(getIsAudioLoading)
+  const { foreground, background } = useColorTheme()
 
   const { data: globalPrefs } = useGetGlobalPreferencesQuery()
   // Global preferences load asynchronously; fall back to the defaults so the
   // buttons still skip a sensible amount on the very first render.
   const rewindSeconds =
-    globalPrefs?.skipIntervals?.rewind ??
-    defaultPreferences.skipIntervals.rewind
+    globalPrefs?.skipIntervals?.rewind ?? defaultPreferences.skipIntervals.rewind
   const forwardSeconds =
     globalPrefs?.skipIntervals?.forward ??
     defaultPreferences.skipIntervals.forward
 
+  const rowBottom = insets.bottom + ROW_LIFT
+  // The text is fully gone this far up: the same breathing room the buttons
+  // have below them, mirrored above them.
+  const solidHeight = rowBottom + HIT_SIZE + rowBottom
+  const bandHeight = solidHeight + FADE_HEIGHT
+
   return (
-    <View
-      // box-none: only the three buttons take touches. Everything between and
-      // around them belongs to the page underneath.
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        // Above the WebView, like the top bar.
-        zIndex: 3,
-        right: 0,
-        bottom: Math.max(insets.bottom, 12),
-        left: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 20,
-      }}
-    >
-      <Control
-        accessibilityLabel={`Rewind ${rewindSeconds} seconds`}
-        size={SKIP_SIZE}
-        onPress={() => {
-          Storyteller.seekBy(-rewindSeconds)
+    <>
+      <View
+        // The band paints over the text, so it must not take touches: an edge
+        // tap at the bottom of a chapter still has to reach the page.
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          zIndex: 3,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          height: bandHeight,
         }}
       >
-        <Icon as={RotateCcw} size={24} />
-      </Control>
-
-      <Control
-        accessibilityLabel={isPlaying ? "Pause" : "Play"}
-        size={PLAY_SIZE}
-        onPress={() => {
-          if (isPlaying) {
-            Storyteller.pause()
-          } else {
-            // Matches the old mini player: starting from the buttons does not
-            // rewind on its own.
-            Storyteller.play(false)
-          }
-        }}
-      >
-        {isLoading ? (
-          <ActivityIndicator
-            accessibilityLabel="Loading audio"
-            accessibilityRole="progressbar"
-            size={28}
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="readerBottomFade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={background} stopOpacity="0" />
+              <Stop
+                offset={FADE_HEIGHT / bandHeight}
+                stopColor={background}
+                stopOpacity="1"
+              />
+              <Stop offset="1" stopColor={background} stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+            fill="url(#readerBottomFade)"
           />
-        ) : (
-          <Icon as={isPlaying ? Pause : Play} fill={foreground} size={28} />
-        )}
-      </Control>
+        </Svg>
+      </View>
 
-      <Control
-        accessibilityLabel={`Forward ${forwardSeconds} seconds`}
-        size={SKIP_SIZE}
-        onPress={() => {
-          Storyteller.seekBy(forwardSeconds)
+      <View
+        // box-none: only the three glyphs take touches.
+        pointerEvents="box-none"
+        style={{
+          position: "absolute",
+          zIndex: 4,
+          right: 0,
+          bottom: rowBottom,
+          left: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: GAP,
         }}
       >
-        <Icon as={RotateCw} size={24} />
-      </Control>
-    </View>
+        <SkipButton forward={false} seconds={rewindSeconds} color={foreground} />
+        <PlayButton color={foreground} />
+        <SkipButton forward seconds={forwardSeconds} color={foreground} />
+      </View>
+    </>
   )
 }
