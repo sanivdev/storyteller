@@ -9,7 +9,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
     owner: "storyteller-platform",
-    name: IS_DEV ? "Storyteller (dev)" : "Storyteller",
+    name: IS_DEV ? "Sanivteller (dev)" : "Sanivteller",
     slug: "storyteller",
     version: packageInfo.version,
     icon: "./assets/Storyteller_Logo.png",
