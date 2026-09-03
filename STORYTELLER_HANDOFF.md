@@ -1650,7 +1650,7 @@ Reglages, tous en tete du fichier :
 
 | Constante | Valeur | Role |
 |---|---|---|
-| `SKIP_SIZE` / `PLAY_SIZE` | 36 / 40 | taille des glyphes |
+| `SKIP_SIZE` / `PLAY_SIZE` | 32 / 40 | taille des glyphes |
 | `HIT_SIZE` | 56 | zone de touche autour de chacun |
 | `GAP` | 6 | ecart **entre zones de touche** |
 | `ROW_LIFT` | 0 | la rangee repose sur la zone sure |
@@ -1714,7 +1714,7 @@ script `swift` — montrait que **l'arc lui-meme etait faux**, reduit a un fragm
 du cercle. Je ne l'avais jamais regarde.
 
 **`RotateCcw` / `RotateCw` de lucide**, celles que portait la barre supprimee, sont
-revenues, a 36 pt avec le nombre par-dessus.
+revenues, a 32 pt avec le nombre par-dessus.
 
 **La regle qui en sort, et elle est plus large que les icones :** avant de redessiner ce
 qu'une bibliotheque fournit deja, essayer ce qu'elle fournit. C'est le meme detour que

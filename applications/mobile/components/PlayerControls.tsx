@@ -30,7 +30,7 @@ import {
  * `gobackward` - all came out wrong on screen; the icon set already had it
  * right.
  */
-const SKIP_SIZE = 36
+const SKIP_SIZE = 32
 const PLAY_SIZE = 40
 /** Touch target around each glyph, well past the 44pt minimum. */
 const HIT_SIZE = 56
