@@ -9,13 +9,7 @@ import {
   View,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import Svg, {
-  Defs,
-  LinearGradient,
-  Path,
-  Rect,
-  Stop,
-} from "react-native-svg"
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 
 import { defaultPreferences } from "@/database/preferencesTypes"
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -35,8 +29,19 @@ const HIT_SIZE = 56
 const GAP = 28
 /** How far the row sits above the bottom of the safe area. */
 const ROW_LIFT = 16
-/** Vertical run of the fade itself. Short on purpose - the text should go, not drift. */
-const FADE_HEIGHT = 56
+/**
+ * Vertical run of the fade itself.
+ *
+ * It has to clear a line and a half of text at least. Shorter than that and the
+ * top of a line is still nearly opaque while its bottom has already gone, which
+ * reads as the line being cut rather than fading.
+ *
+ * The ramp itself is a smoothstep rather than a straight line: a plain two-stop
+ * ramp changes slope abruptly where it meets clear and where it meets solid,
+ * and the eye reads those two kinks as hard edges - Mach banding, at its worst
+ * over black text on white.
+ */
+const FADE_HEIGHT = 104
 
 /**
  * A circle with an arrow head on it and the skip amount at its centre, drawn
@@ -257,7 +262,8 @@ export function PlayerControls() {
   // Global preferences load asynchronously; fall back to the defaults so the
   // buttons still skip a sensible amount on the very first render.
   const rewindSeconds =
-    globalPrefs?.skipIntervals?.rewind ?? defaultPreferences.skipIntervals.rewind
+    globalPrefs?.skipIntervals?.rewind ??
+    defaultPreferences.skipIntervals.rewind
   const forwardSeconds =
     globalPrefs?.skipIntervals?.forward ??
     defaultPreferences.skipIntervals.forward
@@ -266,7 +272,6 @@ export function PlayerControls() {
   // The text is fully gone this far up: the same breathing room the buttons
   // have below them, mirrored above them.
   const solidHeight = rowBottom + HIT_SIZE + rowBottom
-  const bandHeight = solidHeight + FADE_HEIGHT
 
   return (
     <>
@@ -280,19 +285,80 @@ export function PlayerControls() {
           right: 0,
           bottom: 0,
           left: 0,
-          height: bandHeight,
+          height: solidHeight,
+          backgroundColor: background,
+        }}
+      />
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          zIndex: 3,
+          right: 0,
+          bottom: solidHeight,
+          left: 0,
+          height: FADE_HEIGHT,
         }}
       >
+        {/* The gradient covers the fade alone - the solid part is the plain
+            view above - so these offsets are the ramp itself and never have to
+            be rescaled against a band whose height depends on the safe area. */}
         <Svg width="100%" height="100%">
           <Defs>
             <LinearGradient id="readerBottomFade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={background} stopOpacity="0" />
+              <Stop offset="0.0000" stopColor={background} stopOpacity="0" />
               <Stop
-                offset={FADE_HEIGHT / bandHeight}
+                offset="0.0833"
                 stopColor={background}
-                stopOpacity="1"
+                stopOpacity="0.0197"
               />
-              <Stop offset="1" stopColor={background} stopOpacity="1" />
+              <Stop
+                offset="0.1667"
+                stopColor={background}
+                stopOpacity="0.0741"
+              />
+              <Stop
+                offset="0.2500"
+                stopColor={background}
+                stopOpacity="0.1563"
+              />
+              <Stop
+                offset="0.3333"
+                stopColor={background}
+                stopOpacity="0.2593"
+              />
+              <Stop
+                offset="0.4167"
+                stopColor={background}
+                stopOpacity="0.3762"
+              />
+              <Stop offset="0.5000" stopColor={background} stopOpacity="0.5" />
+              <Stop
+                offset="0.5833"
+                stopColor={background}
+                stopOpacity="0.6238"
+              />
+              <Stop
+                offset="0.6667"
+                stopColor={background}
+                stopOpacity="0.7407"
+              />
+              <Stop
+                offset="0.7500"
+                stopColor={background}
+                stopOpacity="0.8438"
+              />
+              <Stop
+                offset="0.8333"
+                stopColor={background}
+                stopOpacity="0.9259"
+              />
+              <Stop
+                offset="0.9167"
+                stopColor={background}
+                stopOpacity="0.9803"
+              />
+              <Stop offset="1.0000" stopColor={background} stopOpacity="1" />
             </LinearGradient>
           </Defs>
           <Rect
@@ -320,7 +386,11 @@ export function PlayerControls() {
           gap: GAP,
         }}
       >
-        <SkipButton forward={false} seconds={rewindSeconds} color={foreground} />
+        <SkipButton
+          forward={false}
+          seconds={rewindSeconds}
+          color={foreground}
+        />
         <PlayButton color={foreground} />
         <SkipButton forward seconds={forwardSeconds} color={foreground} />
       </View>
