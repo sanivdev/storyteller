@@ -391,15 +391,18 @@ export function Epub({ book, format, locator }: Props) {
           setToolbarHeight(event.nativeEvent.layout.height)
         }}
       >
-        {/* Liquid Glass, as on the library screen. Its measured height still
-            feeds `marginTop`, which is the scroll stop - nothing scrolls above
-            the start of the chapter.
+        {/* Liquid Glass, as on the library screen. Its measured height feeds
+            `toolbarInset`, which is the scroll stop - nothing scrolls above the
+            start of the chapter.
 
-            It does not blur the text passing under it, and cannot: Liquid
-            Glass samples what the app draws into its own layer tree, and a
-            WKWebView renders out of process. Over the reader the material has
-            nothing behind it and paints plain. Blurring the page has to happen
-            inside the document, not over it. */}
+            It does blur the book text passing under it. An earlier comment here
+            claimed the opposite - that Liquid Glass cannot sample a WKWebView
+            because WebKit renders out of process. That reasoning is wrong: the
+            web process output is composited back into the app's layers, and the
+            material reads it. The glass looked inert only because the `marginTop`
+            prop name was read by Yoga as a real layout margin, so the WebView
+            started right below the bar and there was nothing behind it to blur.
+            See the 2026-09-02 evening session in STORYTELLER_HANDOFF.md. */}
         <GlassSurface
           style={{
             borderBottomLeftRadius: 28,

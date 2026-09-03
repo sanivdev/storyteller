@@ -13,8 +13,7 @@ import {
 import { BookThumbnail } from "@/components/BookThumbnail"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { Group } from "@/components/ui/Group"
-import { Button } from "@/components/ui/button"
-import { GlassSurface } from "@/components/ui/glass"
+import { GlassIconButton, GlassSurface } from "@/components/ui/glass"
 import { Icon } from "@/components/ui/icon"
 import { Menu } from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
@@ -195,14 +194,12 @@ export default function Home() {
             <Text className="font-youngserif grow text-3xl" numberOfLines={1}>
               Library
             </Text>
-            <Button
-              variant="ghost"
-              size="icon"
+            <GlassIconButton
               accessibilityLabel="Search books"
               onPress={() => router.push("/search")}
             >
               <Icon as={Search} size={22} className="text-primary" />
-            </Button>
+            </GlassIconButton>
             <Menu
               actions={[
                 {
@@ -220,13 +217,9 @@ export default function Home() {
                 },
               ]}
             >
-              <Button
-                variant="ghost"
-                size="icon"
-                accessibilityLabel="Open home menu"
-              >
+              <GlassIconButton accessibilityLabel="Open home menu">
                 <Icon as={Ellipsis} size={24} className="text-primary" />
-              </Button>
+              </GlassIconButton>
             </Menu>
           </Group>
         </GlassSurface>

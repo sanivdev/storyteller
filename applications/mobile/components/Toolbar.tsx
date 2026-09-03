@@ -15,7 +15,7 @@ import { SearchItem } from "./toolbarItems/SearchItem"
 import { SettingsItem } from "./toolbarItems/SettingsItem"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
 import { SpeedItem } from "./toolbarItems/SpeedItem"
-import { Button } from "./ui/button"
+import { GlassIconButton } from "./ui/glass"
 import { Icon } from "./ui/icon"
 
 type Props = {
@@ -52,13 +52,11 @@ export function Toolbar({ mode }: Props) {
                 params: { uuid: book.uuid, format },
               }}
             >
-              <Button
+              <GlassIconButton
                 accessibilityLabel={`Switch to reading ${book.title}`}
-                variant="ghost"
-                size="icon"
               >
                 <Icon as={BookOpen} size={24} />
-              </Button>
+              </GlassIconButton>
             </Link>
           ) : (
             <Link
@@ -69,13 +67,11 @@ export function Toolbar({ mode }: Props) {
                 params: { uuid: book.uuid, format },
               }}
             >
-              <Button
+              <GlassIconButton
                 accessibilityLabel={`Switch to listening to ${book.title}`}
-                variant="ghost"
-                size="icon"
               >
                 <Icon as={Headphones} size={24} />
-              </Button>
+              </GlassIconButton>
             </Link>
           ))}
       </View>

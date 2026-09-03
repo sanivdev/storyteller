@@ -2,7 +2,7 @@ import { intervalToDuration, isFuture, isPast } from "date-fns"
 import { ClockFading } from "lucide-react-native"
 import { useEffect, useState } from "react"
 
-import { Button } from "@/components/ui/button"
+import { GlassIconButton } from "@/components/ui/glass"
 import { Icon } from "@/components/ui/icon"
 import { Menu, type MenuAction } from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
@@ -102,15 +102,13 @@ export function SleepTimerItem() {
 
   return (
     <Menu actions={menuActions}>
-      <Button
+      <GlassIconButton
         accessibilityLabel={
           formattedSleepTimer
             ? `Sleep timer, ${formattedSleepTimer} remaining`
             : "Open sleep timer menu"
         }
-        variant="ghost"
-        size="icon"
-        className="h-10 w-12 sm:h-9 sm:w-11"
+        width={48}
       >
         {formattedSleepTimer ? (
           <Text minimumFontScale={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
@@ -119,7 +117,7 @@ export function SleepTimerItem() {
         ) : (
           <Icon as={ClockFading} size={24} />
         )}
-      </Button>
+      </GlassIconButton>
     </Menu>
   )
 }

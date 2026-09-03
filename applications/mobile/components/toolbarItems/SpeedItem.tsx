@@ -5,6 +5,7 @@ import { Gauge, MinusCircle, PlusCircle } from "lucide-react-native"
 import { Group } from "@/components/ui/Group"
 import { Stack } from "@/components/ui/Stack"
 import { Button } from "@/components/ui/button"
+import { GlassIconButton } from "@/components/ui/glass"
 import { Icon } from "@/components/ui/icon"
 import { Slider } from "@/components/ui/slider"
 import { Text } from "@/components/ui/text"
@@ -162,11 +163,9 @@ export function SpeedItem() {
   if (!bookUuid) return null
 
   return (
-    <Button
+    <GlassIconButton
       accessibilityLabel={`Playback speed, ${currentSpeed}x`}
-      variant="ghost"
-      size="icon"
-      className="h-10 w-12 sm:h-9 sm:w-11"
+      width={48}
       onPress={() => {
         router.push({
           pathname: "/speed-menu",
@@ -186,6 +185,6 @@ export function SpeedItem() {
           {currentSpeed}x
         </Text>
       )}
-    </Button>
+    </GlassIconButton>
   )
 }
