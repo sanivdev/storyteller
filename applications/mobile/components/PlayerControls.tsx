@@ -48,7 +48,7 @@ const ROW_LIFT = 0
  * area is much taller than what the eye wants here, so mirroring it pushed the
  * fade higher than it should sit.
  */
-const TEXT_CLEARANCE = 20
+const TEXT_CLEARANCE = 8
 /**
  * Vertical run of the fade itself.
  *
