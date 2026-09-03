@@ -76,8 +76,10 @@ const CENTRE = 12
 const RADIUS = 8.2
 /** Half the opening at the top - the head sits at each end of it. */
 const GAP_ANGLE = 30
-const HEAD_LENGTH = 5
-const HEAD_HALF_WIDTH = 3
+const HEAD_LENGTH = 6
+const HEAD_HALF_WIDTH = 2.2
+/** How much of the head sits past the end of the arc rather than behind it. */
+const HEAD_AHEAD = 0.75
 
 function onCircle(degrees: number) {
   const radians = (degrees * Math.PI) / 180
@@ -100,7 +102,12 @@ function point(degrees: number) {
  * `gobackward`.
  */
 function arrowHead(forward: boolean) {
-  const end = forward ? GAP_ANGLE : -GAP_ANGLE
+  // The head caps the end the movement travels TOWARDS, which is the far side
+  // of the opening: going anticlockwise from the right-hand end crosses the gap
+  // leftwards, so a rewind is marked on the right and points left. Putting it on
+  // the near end instead drew an arrow leaving the circle, which is what looked
+  // wrong.
+  const end = forward ? -GAP_ANGLE : GAP_ANGLE
   const radians = (end * Math.PI) / 180
   // Tangent, in the direction the arrow travels: clockwise for a forward skip,
   // anticlockwise for a rewind.
@@ -109,8 +116,14 @@ function arrowHead(forward: boolean) {
   const ty = way * Math.sin(radians)
   const { x, y } = onCircle(end)
 
-  const tip = [x + tx * HEAD_LENGTH * 0.65, y + ty * HEAD_LENGTH * 0.65]
-  const base = [x - tx * HEAD_LENGTH * 0.35, y - ty * HEAD_LENGTH * 0.35]
+  const tip = [
+    x + tx * HEAD_LENGTH * HEAD_AHEAD,
+    y + ty * HEAD_LENGTH * HEAD_AHEAD,
+  ]
+  const base = [
+    x - tx * HEAD_LENGTH * (1 - HEAD_AHEAD),
+    y - ty * HEAD_LENGTH * (1 - HEAD_AHEAD),
+  ]
 
   return [
     `M ${tip[0]!.toFixed(3)} ${tip[1]!.toFixed(3)}`,
