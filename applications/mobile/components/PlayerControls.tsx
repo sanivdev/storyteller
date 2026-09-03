@@ -63,6 +63,63 @@ const TEXT_CLEARANCE = 8
  */
 const FADE_HEIGHT = 104
 
+/*
+ * Geometry of the skip glyph, in its 24x24 box.
+ *
+ * Angles are degrees from twelve o'clock, turning clockwise, so the gap in the
+ * circle straddles the top. The arrow head is worked out from the arc rather
+ * than written down as coordinates: an end at 30 degrees has a tangent tilted
+ * by 30 degrees, and a head drawn flat there points somewhere the circle does
+ * not go. That is what made the first version look broken.
+ */
+const CENTRE = 12
+const RADIUS = 8.2
+/** Half the opening at the top - the head sits at each end of it. */
+const GAP_ANGLE = 30
+const HEAD_LENGTH = 5
+const HEAD_HALF_WIDTH = 3
+
+function onCircle(degrees: number) {
+  const radians = (degrees * Math.PI) / 180
+  return {
+    x: CENTRE + RADIUS * Math.sin(radians),
+    y: CENTRE - RADIUS * Math.cos(radians),
+  }
+}
+
+function point(degrees: number) {
+  const { x, y } = onCircle(degrees)
+  return `${x.toFixed(3)} ${y.toFixed(3)}`
+}
+
+/**
+ * A triangle straddling the end of the arc, pointing the way the skip travels.
+ *
+ * Its base crosses the arc radially, so it reads as the arc's own tip rather
+ * than as something stuck on the end of it - the same build as Apple's
+ * `gobackward`.
+ */
+function arrowHead(forward: boolean) {
+  const end = forward ? GAP_ANGLE : -GAP_ANGLE
+  const radians = (end * Math.PI) / 180
+  // Tangent, in the direction the arrow travels: clockwise for a forward skip,
+  // anticlockwise for a rewind.
+  const way = forward ? 1 : -1
+  const tx = way * Math.cos(radians)
+  const ty = way * Math.sin(radians)
+  const { x, y } = onCircle(end)
+
+  const tip = [x + tx * HEAD_LENGTH * 0.65, y + ty * HEAD_LENGTH * 0.65]
+  const base = [x - tx * HEAD_LENGTH * 0.35, y - ty * HEAD_LENGTH * 0.35]
+
+  return [
+    `M ${tip[0]!.toFixed(3)} ${tip[1]!.toFixed(3)}`,
+    `L ${(base[0]! - ty * HEAD_HALF_WIDTH).toFixed(3)} ${(base[1]! + tx * HEAD_HALF_WIDTH).toFixed(3)}`,
+    `L ${(base[0]! + ty * HEAD_HALF_WIDTH).toFixed(3)} ${(base[1]! - tx * HEAD_HALF_WIDTH).toFixed(3)}`,
+    "Z",
+  ].join(" ")
+}
+
 /**
  * A circle with an arrow head on it and the skip amount at its centre, drawn
  * rather than picked from an icon set: Apple ships `gobackward.15` and friends
@@ -82,13 +139,8 @@ function SkipGlyph({
   color: string
   size: number
 }) {
-  // A near-full circle with a gap at the top, in a 24x24 box: the arc runs from
-  // 25 degrees round to 335, and the arrow head caps whichever end the skip
-  // travels towards.
-  const arc = "M 15.8 3.84 A 9 9 0 1 1 8.2 3.84"
-  const head = forward
-    ? "M 15.8 3.84 l -3.2 -2.2 l 0 4.4 z"
-    : "M 8.2 3.84 l 3.2 -2.2 l 0 4.4 z"
+  const arc = `M ${point(GAP_ANGLE)} A ${RADIUS} ${RADIUS} 0 1 1 ${point(-GAP_ANGLE)}`
+  const head = arrowHead(forward)
 
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
