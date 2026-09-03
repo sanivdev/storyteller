@@ -1,10 +1,16 @@
-import { Host, Picker, Text as NativeText } from "@expo/ui/swift-ui"
-import { pickerStyle, tag } from "@expo/ui/swift-ui/modifiers"
-import { View } from "react-native"
+import { ChevronsUpDown } from "lucide-react-native"
+import { ActionSheetIOS, Pressable, View } from "react-native"
 
 import { useColorTheme } from "@/hooks/useColorTheme"
 
+import { Icon } from "./ui/icon"
 import { Text } from "./ui/text"
+
+/**
+ * The tint the SwiftUI picker drew its value in, kept so this row looks exactly
+ * like the one it replaces. It is the iOS system blue, not the app's accent.
+ */
+const VALUE_COLOR = { light: "#007AFF", dark: "#0A84FF" }
 
 /**
  * The intervals offered for the rewind and forward buttons, in seconds.
@@ -43,9 +49,16 @@ type Props = {
 }
 
 /**
- * A settings row backed by a native SwiftUI menu picker, so the list of
- * intervals appears as the standard iOS popup with a checkmark on the
- * current value.
+ * A settings row that opens the standard iOS action sheet to pick an interval.
+ *
+ * It used to be a SwiftUI menu picker in an `@expo/ui` `<Host>`, and that is
+ * what the Lock Screen rows came out misaligned from: the value sat a dozen
+ * points above its label, in one section and not in the other, with the two
+ * built from byte-for-byte identical JSX. Instrumented rather than guessed -
+ * `onLayout` reported the four rows identical to the tenth of a point
+ * (`row h=34.3`, `wrap y=0 h=34.3`), so the offset was inside the hosted
+ * SwiftUI view, where no React Native layout can reach it. Same conclusion as
+ * the `Switch` before it: on iOS, take the React Native equivalent.
  */
 export function SkipIntervalPicker({
   label,
@@ -54,10 +67,9 @@ export function SkipIntervalPicker({
   intervals = SKIP_INTERVALS,
 }: Props) {
   const { dark } = useColorTheme()
-
   // The stored value may not be one of the offered intervals (an older
   // preference, or one changed by hand), so fall back to the nearest one
-  // rather than leaving the picker with nothing selected.
+  // rather than showing something the sheet cannot select.
   const selection = intervals.includes(value)
     ? value
     : intervals.reduce((closest, interval) =>
@@ -66,8 +78,40 @@ export function SkipIntervalPicker({
           : closest,
       )
 
+  function openSheet() {
+    // An action sheet has no checkmark of its own, so the current value carries
+    // one - the menu it replaces showed one, and without it there is nothing in
+    // the sheet saying where you are.
+    const options = [
+      ...intervals.map((interval) =>
+        interval === selection
+          ? `${formatSkipInterval(interval)}  \u2713`
+          : formatSkipInterval(interval),
+      ),
+      "Cancel",
+    ]
+
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: label,
+        options,
+        cancelButtonIndex: intervals.length,
+      },
+      (index) => {
+        const interval = intervals[index]
+        if (interval === undefined) return
+        onValueChange(interval)
+      },
+    )
+  }
+
   return (
-    <View className="w-full flex-row items-center justify-between gap-4">
+    <Pressable
+      accessibilityLabel={`${label}: ${formatSkipInterval(selection)}`}
+      accessibilityRole="button"
+      className="w-full flex-row items-center justify-between gap-4"
+      onPress={openSheet}
+    >
       <Text
         maxFontSizeMultiplier={1}
         numberOfLines={1}
@@ -75,19 +119,21 @@ export function SkipIntervalPicker({
       >
         {label}
       </Text>
-      <Host matchContents colorScheme={dark ? "dark" : "light"}>
-        <Picker
-          modifiers={[pickerStyle("menu")]}
-          selection={selection}
-          onSelectionChange={onValueChange}
+      <View className="flex-row items-center gap-1">
+        <Text
+          maxFontSizeMultiplier={1}
+          numberOfLines={1}
+          className="text-lg"
+          style={{ color: dark ? VALUE_COLOR.dark : VALUE_COLOR.light }}
         >
-          {intervals.map((interval) => (
-            <NativeText key={interval} modifiers={[tag(interval)]}>
-              {formatSkipInterval(interval)}
-            </NativeText>
-          ))}
-        </Picker>
-      </Host>
-    </View>
+          {formatSkipInterval(selection)}
+        </Text>
+        <Icon
+          as={ChevronsUpDown}
+          size={18}
+          color={dark ? VALUE_COLOR.dark : VALUE_COLOR.light}
+        />
+      </View>
+    </Pressable>
   )
 }

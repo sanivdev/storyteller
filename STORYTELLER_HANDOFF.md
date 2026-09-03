@@ -1901,6 +1901,43 @@ sans toucher a son Metro. **Le parcours dans l'app reste a verifier par lui.**
 
 Branche non fusionnee, a comparer a l'usage.
 
+#### Le picker desaligne, et la sonde qui a ferme le sujet
+
+Dans la nouvelle section, la valeur se posait une dizaine de points **au-dessus** de son
+libelle. Section du dessus (« Skip Intervals ») : parfaite. Le user a pose la bonne
+question — « pourquoi ne pas reprendre exactement le meme format ? » — et la reponse
+etait : **c'est deja le meme**, meme composant, JSX identique ligne pour ligne, seul le
+tableau `intervals` change.
+
+Deux correctifs raisonnes ont echoue avant que je mesure (hauteur epinglee,
+`matchContents={{ horizontal: true }}` + `onLayoutContent`). La sonde — `onLayout` sur la
+ligne, sur l'enveloppe du `Host`, et `onLayoutContent` pour la taille rendue par SwiftUI,
+etiquetes par section — a donne ceci a la derniere image :
+
+```
+row Rewind/13  h=34.3   wrap y=0.0 h=34.3   content h=34.3   ← alignee
+row Rewind/8   h=34.3   wrap y=0.0 h=34.3   content h=34.3   ← desalignee a l'ecran
+```
+
+**Les quatre lignes sont identiques au dixieme de point.** L'ecart n'est donc pas dans
+l'arbre React Native : il est dans le placement de la vue SwiftUI hebergee, la ou
+`onLayout` ne voit rien — meme famille que « `innerHeight` ne dit rien de la position
+d'une vue a l'ecran ». Aucune mise en page RN ne pouvait l'atteindre, et c'est ce que les
+deux tentatives precedentes essayaient de faire.
+
+**Correctif : `SkipIntervalPicker` sort du `<Host>`.** C'est un `Pressable` React Native
+qui ouvre un `ActionSheetIOS` ; la valeur courante porte un ✓ (une feuille n'a pas de
+coche, le menu en avait une), et la ligne garde le bleu systeme (#007AFF / #0A84FF) pour
+etre visuellement identique. Les quatre lignes changent ensemble. **Verifie par le user.**
+
+C'est la deuxieme fois que la meme conclusion tombe apres le `Switch` : **une vue
+`@expo/ui` dans un `<Host>` ne se laisse corriger ni par une taille reservee ni par
+l'alignement ; sur iOS, prendre l'equivalent React Native.** Et le corollaire de methode,
+neuf celui-la : `onLayout` **ne suffit pas** a innocenter la mise en page RN pour ce type
+de vue — quand il dit que tout est symetrique alors que l'ecran dit le contraire, c'est
+le `Host` qui ment, pas la mesure.
+
+
 ### Bugs connus, en attente
 
 1. ~~**Import de police personnalisée.**~~ **Résolu le 2026-09-02**, vérifié par le user
