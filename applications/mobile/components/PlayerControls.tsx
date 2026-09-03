@@ -1,4 +1,4 @@
-import { Pause, Play } from "lucide-react-native"
+import { Pause, Play, RotateCcw, RotateCw } from "lucide-react-native"
 import { useEffect, useRef, useState } from "react"
 import {
   ActivityIndicator,
@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
 
 import { defaultPreferences } from "@/database/preferencesTypes"
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -21,8 +21,16 @@ import {
   getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
 
-/** Glyph sizes. The play triangle is the larger of the two, as on ElevenReader. */
-const SKIP_SIZE = 32
+/**
+ * Glyph sizes.
+ *
+ * The skip circles are the same lucide icons the old bottom bar used, only
+ * larger, with the seconds written inside them. Three attempts at drawing that
+ * circle by hand - two from the arc's tangent, one traced off Apple's
+ * `gobackward` - all came out wrong on screen; the icon set already had it
+ * right.
+ */
+const SKIP_SIZE = 36
 const PLAY_SIZE = 40
 /** Touch target around each glyph, well past the 44pt minimum. */
 const HIT_SIZE = 56
@@ -62,85 +70,6 @@ const TEXT_CLEARANCE = 8
  * over black text on white.
  */
 const FADE_HEIGHT = 104
-
-/*
- * Geometry of the skip glyph, in its 24x24 box.
- *
- * Traced from Apple's own `gobackward.15`, rendered at 235x248 and measured:
- * centre (116.5, 134), median radius 90, opening about 32 degrees either side
- * of twelve o'clock, and an arrow head whose tip is at (91, 46) with a vertical
- * base at x=137 running from y=18 to y=74.
- *
- * The head is flat, not tangential. It is a horizontal triangle straddling the
- * top of the circle and overhanging it, pointing the way the skip travels -
- * left to rewind, right to go forward. Two earlier attempts built it from the
- * arc's tangent instead, which is a reasonable-sounding construction Apple does
- * not use, and both looked wrong on screen.
- */
-const CENTRE = 12
-const RADIUS = 8.2
-/** Half the opening at the top. */
-const GAP_ANGLE = 32
-
-const SYMBOL_SCALE = RADIUS / 90
-const fromSymbol = (x: number, y: number) =>
-  [
-    CENTRE + (x - 116.5) * SYMBOL_SCALE,
-    CENTRE + (y - 134) * SYMBOL_SCALE,
-  ] as const
-const HEAD_TIP = fromSymbol(91, 46)
-const HEAD_TOP = fromSymbol(137, 18)
-const HEAD_BOTTOM = fromSymbol(137, 74)
-
-function point(degrees: number) {
-  const radians = (degrees * Math.PI) / 180
-  const x = CENTRE + RADIUS * Math.sin(radians)
-  const y = CENTRE - RADIUS * Math.cos(radians)
-  return `${x.toFixed(3)} ${y.toFixed(3)}`
-}
-
-/** Mirrors the head for a forward skip; the box is symmetrical about x = 12. */
-function arrowHead(forward: boolean) {
-  const at = ([x, y]: readonly [number, number]) =>
-    `${(forward ? 2 * CENTRE - x : x).toFixed(3)} ${y.toFixed(3)}`
-  return `M ${at(HEAD_TIP)} L ${at(HEAD_TOP)} L ${at(HEAD_BOTTOM)} Z`
-}
-
-/**
- * A circle with an arrow head on it and the skip amount at its centre, drawn
- * rather than picked from an icon set: Apple ships `gobackward.15` and friends
- * only for a handful of fixed values, and the skip interval here is whatever
- * the reader put in Settings.
- *
- * The circle and its arrow head live in the SVG; the number is a sibling text
- * on top. That split is what lets the arrow spin without taking the number
- * with it.
- */
-function SkipGlyph({
-  forward,
-  color,
-  size,
-}: {
-  forward: boolean
-  color: string
-  size: number
-}) {
-  const arc = `M ${point(GAP_ANGLE)} A ${RADIUS} ${RADIUS} 0 1 1 ${point(-GAP_ANGLE)}`
-  const head = arrowHead(forward)
-
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path
-        d={arc}
-        stroke={color}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        fill="none"
-      />
-      <Path d={head} fill={color} />
-    </Svg>
-  )
-}
 
 /**
  * Skip back / skip forward. Pressing it sends the arrow all the way round once,
@@ -194,17 +123,21 @@ function SkipButton({
           ],
         }}
       >
-        <SkipGlyph forward={forward} color={color} size={SKIP_SIZE} />
+        {forward ? (
+          <RotateCw color={color} size={SKIP_SIZE} strokeWidth={1.9} />
+        ) : (
+          <RotateCcw color={color} size={SKIP_SIZE} strokeWidth={1.9} />
+        )}
       </Animated.View>
       <Text
         allowFontScaling={false}
         style={{
           position: "absolute",
           color,
-          fontSize: SKIP_SIZE * 0.34,
+          fontSize: SKIP_SIZE * 0.32,
           fontWeight: "600",
-          // The gap in the circle is at the top, so the number sits a touch low
-          // to stay optically centred in what is left of it.
+          // The arrow head hangs off the top left of the circle, so the number
+          // sits a touch low to stay optically centred inside the ring.
           marginTop: 1,
         }}
       >
