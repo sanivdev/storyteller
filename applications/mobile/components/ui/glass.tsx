@@ -4,25 +4,8 @@ import {
   type GlassStyle,
   isLiquidGlassAvailable,
 } from "expo-glass-effect"
-import {
-  type ReactNode,
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
-import {
-  Animated,
-  Pressable,
-  StyleSheet,
-  type StyleProp,
-  View,
-  type ViewStyle,
-} from "react-native"
-import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg"
-import { useCSSVariable } from "uniwind"
+import { type ReactNode, createContext, useContext, useState } from "react"
+import { Pressable, type StyleProp, View, type ViewStyle } from "react-native"
 
 /**
  * Liquid Glass is only available on iOS 26+; everywhere else `GlassView`
@@ -81,129 +64,42 @@ export function GlassSurface({
   )
 }
 
-interface GlassBarContextValue {
-  rootRef: React.RefObject<View | null>
-  setGlow: (target: { x: number; y: number } | null) => void
-}
-
-const GlassBarContext = createContext<GlassBarContextValue | null>(null)
+/**
+ * True when the surrounding bar is a `GlassBar`, whose own glass answers the
+ * touch. A button inside one must not draw a material of its own.
+ */
+const GlassBarContext = createContext(false)
 
 interface GlassBarProps {
   children?: ReactNode
   style?: StyleProp<ViewStyle> | undefined
   fallbackColor?: string
-  /** Peak opacity of the glow at the centre of the pressed button. */
-  glowOpacity?: number
 }
 
 /**
- * A glass bar that answers a button press by lighting up around that button.
+ * A glass bar that answers a press on its buttons itself.
  *
- * This is the press feedback UIKit gives inside its own bars: nothing is drawn
- * on the button itself, the surface it sits on brightens in a soft radial
- * falloff centred on the finger. A capsule behind the glyph is what Apple uses
- * for standalone floating buttons, not for a button inside a bar - stacking a
- * second material on the bar's glass just reads as a grey slab.
+ * `isInteractive` sets `UIGlassEffect.isInteractive` on the bar's own
+ * material, so UIKit owns the whole response - where it lights up, how far it
+ * spreads, how it follows the finger and how it settles. Nothing here draws
+ * it, which is the point: a highlight we painted ourselves would sit on top of
+ * the material instead of being part of it, and would not touch the glass's
+ * own refraction or its specular edge.
  *
- * The gradient is drawn in the bar, not in the button, which is why the button
- * has to report where it is: `GlassIconButton` measures itself against
- * `rootRef` on press and hands back its centre.
- *
- * The fade uses React Native's own `Animated`, deliberately not Reanimated:
- * Reanimated reads Reduce Motion at startup and would leave the glow stuck at
- * its starting opacity on a device that has it enabled.
+ * The buttons inside deliberately carry no glass. A material nested inside the
+ * bar's material is two materials stacked, and reads as a grey slab on the
+ * glyph rather than as a bar lighting up.
  */
 export function GlassBar({
   children,
   style,
   fallbackColor = "rgba(120,120,128,0.24)",
-  glowOpacity = 0.14,
 }: GlassBarProps) {
-  const rootRef = useRef<View | null>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  // Kept after release so the glow has something to fade out from.
-  const [glowAt, setGlowAt] = useState<{ x: number; y: number } | null>(null)
-  const [lit, setLit] = useState(false)
-  const opacity = useRef(new Animated.Value(0)).current
-  const color = (useCSSVariable("--color-foreground") as string) ?? "#000000"
-
-  useEffect(() => {
-    Animated.timing(opacity, {
-      toValue: lit ? 1 : 0,
-      duration: lit ? 110 : 240,
-      useNativeDriver: true,
-    }).start()
-  }, [lit, opacity])
-
-  const context = useMemo<GlassBarContextValue>(
-    () => ({
-      rootRef,
-      setGlow: (target) => {
-        if (target) {
-          setGlowAt(target)
-          setLit(true)
-        } else {
-          setLit(false)
-        }
-      },
-    }),
-    [],
-  )
-
-  const body = (
-    <View
-      ref={rootRef}
-      onLayout={(event) => {
-        const { width, height } = event.nativeEvent.layout
-        setSize((current) =>
-          current.width === width && current.height === height
-            ? current
-            : { width, height },
-        )
-      }}
-    >
-      {glowAt && size.width > 0 && (
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { opacity }]}
-        >
-          <Svg width={size.width} height={size.height}>
-            <Defs>
-              <RadialGradient
-                id="glassBarGlow"
-                cx={glowAt.x}
-                cy={glowAt.y}
-                r={Math.max(size.height * 1.8, 110)}
-                gradientUnits="userSpaceOnUse"
-              >
-                <Stop offset="0" stopColor={color} stopOpacity={glowOpacity} />
-                <Stop
-                  offset="0.55"
-                  stopColor={color}
-                  stopOpacity={glowOpacity * 0.35}
-                />
-                <Stop offset="1" stopColor={color} stopOpacity={0} />
-              </RadialGradient>
-            </Defs>
-            <Rect
-              x={0}
-              y={0}
-              width={size.width}
-              height={size.height}
-              fill="url(#glassBarGlow)"
-            />
-          </Svg>
-        </Animated.View>
-      )}
-      <GlassBarContext.Provider value={context}>
+  return (
+    <GlassSurface isInteractive style={style} fallbackColor={fallbackColor}>
+      <GlassBarContext.Provider value={true}>
         {children}
       </GlassBarContext.Provider>
-    </View>
-  )
-
-  return (
-    <GlassSurface style={style} fallbackColor={fallbackColor}>
-      {body}
     </GlassSurface>
   )
 }
@@ -221,10 +117,9 @@ interface GlassIconButtonProps {
 /**
  * An icon button for a glass bar.
  *
- * Inside a `GlassBar` it draws no material of its own: it reports its centre
- * and the bar lights up around it. That is the only place this component is
- * meant to live; elsewhere it falls back to a capsule that appears on press,
- * because there is no bar to light up.
+ * Inside a `GlassBar` it is a bare pressable: the bar's own interactive glass
+ * is the feedback. Outside one there is no material to react, so it falls back
+ * to a glass capsule that appears under the finger.
  */
 export function GlassIconButton({
   accessibilityLabel,
@@ -236,65 +131,44 @@ export function GlassIconButton({
 }: GlassIconButtonProps) {
   const boxWidth = width ?? size
   const [pressed, setPressed] = useState(false)
-  const bar = useContext(GlassBarContext)
-  const ref = useRef<View | null>(null)
+  const inBar = useContext(GlassBarContext)
 
-  const light = (on: boolean) => {
-    if (!bar || disabled) return
-    if (!on) {
-      bar.setGlow(null)
-      return
-    }
-    const node = ref.current
-    const root = bar.rootRef.current
-    if (!node || !root) return
-    // Measured against the bar, not the window: the two only coincide when the
-    // bar happens to start at the top left of the screen, and that is a
-    // property of the caller's layout, not of this component.
-    node.measureLayout(root, (x, y, w, h) => {
-      bar.setGlow({ x: x + w / 2, y: y + h / 2 })
-    })
-  }
+  const pressable = (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={{
+        height: size,
+        width: boxWidth,
+        alignItems: "center",
+        justifyContent: "center",
+        // Real glass answers the touch on its own; dimming the glyph on top of
+        // it would double the feedback. Without glass, this is all there is.
+        opacity: disabled ? 0.4 : !glassAvailable && pressed ? 0.5 : 1,
+      }}
+    >
+      {children}
+    </Pressable>
+  )
 
-  const glassStyle: GlassStyle | GlassEffectStyleConfig = bar
-    ? "none"
-    : pressed && !disabled
-      ? { style: "clear", animate: true, animationDuration: 0.12 }
-      : { style: "none", animate: true, animationDuration: 0.22 }
+  if (inBar) return pressable
 
   return (
     <GlassSurface
-      isInteractive={!bar}
-      glassStyle={glassStyle}
+      isInteractive
+      glassStyle={
+        pressed && !disabled
+          ? { style: "clear", animate: true, animationDuration: 0.12 }
+          : { style: "none", animate: true, animationDuration: 0.22 }
+      }
       fallbackColor="transparent"
       style={{ height: size, width: boxWidth, borderRadius: size / 2 }}
     >
-      <Pressable
-        ref={ref}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={onPress}
-        onPressIn={() => {
-          setPressed(true)
-          light(true)
-        }}
-        onPressOut={() => {
-          setPressed(false)
-          light(false)
-        }}
-        style={{
-          height: size,
-          width: boxWidth,
-          alignItems: "center",
-          justifyContent: "center",
-          // The bar's glow is the feedback; dimming the glyph on top of it
-          // would double it. Without glass there is nothing else, so dim.
-          opacity: disabled ? 0.4 : !glassAvailable && pressed ? 0.5 : 1,
-        }}
-      >
-        {children}
-      </Pressable>
+      {pressable}
     </GlassSurface>
   )
 }
